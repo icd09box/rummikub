@@ -22,7 +22,7 @@ export function createGame(playerDefs, rng = Math.random, opts = {}) {
     total: d.total || 0,   // 이전 판까지 누적 점수
   }));
   const g = {
-    players, pool, table: [], turn: ((opts.round || 1) - 1) % players.length,   // 판마다 먼저 하는 사람을 한 칸씩 돌린다
+    players, pool, table: [], turn: opts.first || 0,   // 먼저 할 사람(화면에선 룰렛으로 보여 준다)
     phase: 'playing', // playing | over
     winner: null,
     log: [],

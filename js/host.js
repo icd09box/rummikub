@@ -1,6 +1,7 @@
 // 방장(호스트) 로직: 자리 배정, 행동 검증·적용, 각 참가자 시점 view 전송. 네트워크 구현에 독립.
 import { createGame, current, moveTiles, endTurn, drawTile, resetTurn, undoMove, runCpuTurn } from './game.js';
 import { buildView } from './view.js';
+export const FIRST_TURN_DELAY = 3800;   // 판 시작 룰렛(약 3.5초)이 끝난 뒤 컴퓨터가 움직이게
 
 export const TURN_LIMITS = [0, 60, 120];
 export const WATCHER = -2;   // addHuman 반환값: 구경꾼으로 들어감
@@ -85,16 +86,17 @@ export class GameHost {
   broadcastLobby() { const l = this.lobbyState(); this.seats.forEach((s, i) => s.type === 'human' && this.send(i, l)); this.watchers.forEach(w => this.send(w.token, l)); this.persist(); }
 
   canStart() { return !this.game && this.seats.length >= 2 && this.seats.length <= 4; }
-  start(rng) {
+  start(rng, randomFirst = false) {
     if (!this.canStart()) return false;
     const totals = this._totals || [];
-    this.game = createGame(this.seats.map((s, i) => ({ name: s.name, type: s.type, level: s.level, total: totals[i] || 0, wins: s.wins || 0 })), rng, { round: this.round + 1 });
+    const first = randomFirst ? Math.floor(Math.random() * this.seats.length) : 0;
+    this.game = createGame(this.seats.map((s, i) => ({ name: s.name, type: s.type, level: s.level, total: totals[i] || 0, wins: s.wins || 0 })), rng, { round: this.round + 1, first });
     this.game.players.forEach((p, i) => { p.connected = this.seats[i].connected; });
     this.afterChange(true);
     return true;
   }
   /** 판이 끝난 뒤 같은 사람들로 다음 판. 누적 점수는 이어진다. */
-  rematch(rng) {
+  rematch(rng, randomFirst = false) {
     if (!this.game || this.game.phase !== 'over') return false;
     this._totals = this.game.players.map(p => p.total);
     this.game.players.forEach((p, i) => { this.seats[i].wins = p.wins || 0; });
@@ -106,7 +108,7 @@ export class GameHost {
       this.seats.push({ name: w.name, type: 'human', token: w.token, connected: true });
       this._totals.push(0);
     }
-    return this.start(rng);
+    return this.start(rng, randomFirst);
   }
 
   // ---------- 접속 ----------
@@ -173,7 +175,7 @@ export class GameHost {
     if (g.phase !== 'playing') { this.clearTimer(); return; }
     const p = current(g);
     if (newTurn && p.type === 'cpu') {
-      this.setTimeout(() => { if (g.phase === 'playing' && current(g) === p) { runCpuTurn(g); this.afterChange(true); } }, 800);
+      this.setTimeout(() => { if (g.phase === 'playing' && current(g) === p) { runCpuTurn(g); this.afterChange(true); } }, g.turnNo === 0 ? FIRST_TURN_DELAY : 800);   // 첫 차례면 룰렛 끝날 때까지 기다림
     } else if (newTurn && p.connected === false) {
       this.setTimeout(() => { if (g.phase === 'playing' && current(g) === p && p.connected === false) { drawTile(g); this.afterChange(true); } }, 3000);
     }

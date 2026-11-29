@@ -379,3 +379,11 @@ body.light .hero-tiles .tile, body.light .tile { box-shadow: 0 1px 3px rgba(0,0,
 /* 마지막 한 장 */
 .players .p.last-one { outline: 2px solid var(--danger); }
 .players .p.last-one .meta { color: var(--danger); font-weight: 700; }
+/* 판 시작 룰렛 */
+.roulette .modal-box { text-align: center; max-width: 360px; }
+.roulette h3 { margin: 0 0 14px; }
+.roulette .picks { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.roulette .pick { padding: 10px 14px; border-radius: 10px; background: var(--panel2); font-weight: 700; transition: transform .08s, background .08s; }
+.roulette .pick.on { background: var(--accent); color: var(--accent-text); transform: scale(1.08); }
+.roulette .result { margin: 14px 0 0; font-size: 16px; min-height: 1.4em; }
+.roulette .result b { color: var(--accent); }

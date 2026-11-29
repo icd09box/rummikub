@@ -62,9 +62,9 @@ test('직전 차례 기록(lastTurn): 낸 타일·뽑기', () => {
   assert.match(g.log.at(-1), /빨강 10, 파랑 10, 검정 10/);
 });
 
-test('판마다 먼저 하는 사람이 한 칸씩 돈다', () => {
+test('먼저 할 사람을 정해 시작할 수 있다', () => {
   const defs = [{ name: 'A' }, { name: 'B' }, { name: 'C' }];
   assert.equal(current(createGame(defs, seeded)).name, 'A');
-  assert.equal(current(createGame(defs, seeded, { round: 2 })).name, 'B');
-  assert.equal(current(createGame(defs, seeded, { round: 4 })).name, 'A');
+  assert.equal(current(createGame(defs, seeded, { first: 1 })).name, 'B');
+  assert.equal(current(createGame(defs, seeded, { first: 2 })).name, 'C');
 });

@@ -78,8 +78,8 @@ $('startBtn').addEventListener('click', () => {
     level: row.querySelector('[data-type]').value === 'hard' ? 'hard' : 'normal',
   }));
   if (defs.length < MIN_PLAYERS || defs.length > MAX_PLAYERS) return;
-  mode = 'local'; game = createGame(defs); selected.clear(); lastHumanShown = -1;
-  localFlow();
+  mode = 'local'; game = createGame(defs, Math.random, { first: Math.floor(Math.random() * defs.length) }); selected.clear(); lastHumanShown = -1;
+  showRoulette(game.players.map(p => p.name), game.turn, localFlow);
 });
 
 function startHost(name, restore = null) {
@@ -206,7 +206,7 @@ function renderLobby(lobby) {
 }
 $('addCpuBtn').addEventListener('click', () => session.addCpu($('cpuLevel').value));
 $('turnLimit').addEventListener('change', () => session.setTurnLimit(Number($('turnLimit').value)));
-$('lobbyStart').addEventListener('click', () => session.start());
+$('lobbyStart').addEventListener('click', () => session.start(true));   // 먼저 할 사람은 무작위(룰렛으로 보여 줌)
 
 // ========== 로컬(핫시트) 흐름 ==========
 function localFlow() {
@@ -251,6 +251,30 @@ function onView(v, cpuView = false) {
   if (v.phase === 'over') return renderOver(v);
   show('game'); render(cpuView);
   if (!helpChecked && !cpuView) { helpChecked = true; maybeShowHelp(); }
+  // 온라인: 판이 막 시작했으면(아직 아무도 안 둠) 누가 먼저인지 룰렛으로
+  const rk = (session ? session.code : 'local') + '-' + v.round;
+  if (mode !== 'local' && v.phase === 'playing' && !v.lastTurn && rouletteShownFor !== rk) { rouletteShownFor = rk; showRoulette(v.players.map(p => p.name), v.turn); }
+}
+let rouletteShownFor = null;
+/** 이름들을 돌아가며 밝히다가 first에서 멈춘다. 끝나면(또는 누르면) done */
+function showRoulette(names, first, done = () => {}) {
+  const box = document.createElement('div'); box.className = 'modal roulette';
+  box.innerHTML = `<div class="modal-box"><h3>누가 먼저 할까요?</h3><div class="picks">${names.map(n => `<span class="pick">${esc(n)}</span>`).join('')}</div><p class="result">&nbsp;</p></div>`;
+  document.body.appendChild(box);
+  const picks = [...box.querySelectorAll('.pick')];
+  const steps = names.length * 3 + first + 1;   // 세 바퀴 돌고 first에서 멈춤
+  let i = 0, closed = false;
+  const close = () => { if (closed) return; closed = true; box.remove(); done(); };
+  box.addEventListener('click', close);
+  const tick = () => {
+    if (closed) return;
+    picks.forEach((p, k) => p.classList.toggle('on', k === i % names.length));
+    if (++i < steps) return setTimeout(tick, 60 + 240 * (i / steps) ** 3);   // 끝으로 갈수록 느려짐
+    box.querySelector('.result').innerHTML = `<b>${esc(names[first])}</b>부터 시작!`;
+    try { navigator.vibrate && navigator.vibrate(60); } catch {}
+    setTimeout(close, 1100);
+  };
+  tick();
 }
 
 function tileEl(t, opts = {}) {
@@ -288,7 +312,7 @@ document.addEventListener('pointermove', e => {
   if (drag.scrolling) { $('rack').scrollLeft = drag.scrollStart - dx; return; }
   if (!drag.moved) {
     if (Math.hypot(dx, dy) < 6) return;
-    if (drag.inRack && !rackZoned && Math.abs(dx) > Math.abs(dy) * 1.2) { drag.scrolling = true; $('rack').scrollLeft = drag.scrollStart - dx; return; }
+    if (drag.inRack && !rackZoned && $('rack').scrollWidth > $('rack').clientWidth && Math.abs(dx) > Math.abs(dy) * 1.2) { drag.scrolling = true; $('rack').scrollLeft = drag.scrollStart - dx; return; }
     drag.moved = true;
     const ids = selected.has(drag.id) ? [...selected] : [drag.id];
     drag.ids = ids;
@@ -324,7 +348,14 @@ document.addEventListener('pointerup', e => {
     pendingPlace = { ids: mine, ...place }; selected.clear();
     return dispatch({ type: 'move', ids: mine, to: { kind: 'rack' } });
   }
-  if (target.kind === 'rack' && d.inRack) return render();
+  if (target.kind === 'rack' && d.inRack) {
+    // 묶음 칸을 꺼 둔 한 줄에서도 순서 바꾸기(남의 차례에도). 정렬 중이었으면 지금 보이는 순서에서 출발해 내 맘대로로
+    if (sortMode !== 'free') { const pinned = new Set(freeLayout.groups.flat()); freeLayout.bottom = sortRack(view.rack).map(t => t.id).filter(id => !pinned.has(id)); sortMode = 'free'; }
+    const { index } = rackPlacement(e.clientX, e.clientY, d.ids);
+    const before = freeLayout.groups.flat().filter(id => !d.ids.includes(id)).length;   // 한 줄에선 묶음 칸 타일이 앞에 온다
+    applyPlacement(d.ids, { zone: 'bottom', index: Math.max(0, index - before) });
+    selected.clear(); saveLayout(); return render();
+  }
   if (!(view.seat === view.turn)) { flash('내 차례가 아니에요. 지금은 내 타일 정리만 할 수 있어요.'); return render(); }
   if (target.kind === 'rack') {
     const newIds = new Set(view.newIds);
@@ -478,9 +509,8 @@ function applyPlacement(ids, { zone, index }) {
 function rackPlacement(x, y, movingIds) {
   const moving = new Set(movingIds);
   const zones = [...$('rack').querySelectorAll('.zone')];
-  if (!zones.length) return { zone: 'bottom', index: 0 };
   const dist = z => { const r = z.getBoundingClientRect(); return Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.bottom)); };
-  const zoneEl = zones.reduce((a, b) => (dist(b) < dist(a) ? b : a));   // 묶음 칸이 옆으로 나란히 있어서 x까지 본다
+  const zoneEl = zones.length ? zones.reduce((a, b) => (dist(b) < dist(a) ? b : a)) : $('rack');   // 묶음 칸이 옆으로 나란히 있어서 x까지 본다
   const tiles = [...zoneEl.querySelectorAll('.tile')].filter(t => !moving.has(Number(t.dataset.id)));
   let index = 0;
   for (const t of tiles) {
@@ -488,7 +518,7 @@ function rackPlacement(x, y, movingIds) {
     if (cy + r.height / 2 < y) index++;                       // 윗줄에 있는 타일
     else if (Math.abs(cy - y) <= r.height / 2 + 3 && cx < x) index++;  // 같은 줄에서 왼쪽
   }
-  return { zone: zoneEl.dataset.zone, index };
+  return { zone: zoneEl.dataset.zone || 'bottom', index };
 }
 function sortRack(rack) {
   const ci = t => (t.joker ? 99 : COLORS.indexOf(t.color));
@@ -554,13 +584,13 @@ function render(cpuView = false) {
   if (v.reaction && v.reaction.at !== lastReactionAt) { lastReactionAt = v.reaction.at; showReaction(v.reaction); }
   // 묶음 칸(위)은 기본으로 켜 둔다. 숫자순·색깔순에선 위 칸 묶음은 그대로, 아래 칸만 정렬
   const o = cpuView ? null : freeOrder(v.rack);
-  const free = !cpuView && (prefs.zones || sortMode === 'free');
+  const free = !cpuView && prefs.zones;
   rackZoned = free;
   rack.classList.toggle('free', free);
   const mkTile = t => {
-    const el = tileEl(t, { hidden: cpuView, draggable: myTurn || free });   // 두 구역일 땐 남의 차례에도 정리 가능
+    const el = tileEl(t, { hidden: cpuView, draggable: !cpuView });   // 남의 차례에도 내 타일 정리 가능
     // dblclick은 첫 클릭의 render()로 타일이 새로 그려지면 안 와서, 같은 타일 연속 클릭으로 판단
-    if (myTurn || free) el.addEventListener('click', () => {
+    if (!cpuView) el.addEventListener('click', () => {
       const now = Date.now();
       if (free && lastTap.id === t.id && now - lastTap.at < 400) {
         lastTap = {}; selected.delete(t.id);
@@ -586,7 +616,7 @@ function render(cpuView = false) {
     mkZone('gnew', 'top new' + (o.groups.length ? ' slim' : ''), [], row);   // 여기 놓으면 칸이 하나 더 생김
     rack.appendChild(row);
     mkZone('bottom', 'bottom', o.bottom, rack);
-  } else for (const t of sortRack(v.rack)) rack.appendChild(mkTile(t));
+  } else for (const t of (o && sortMode === 'free' ? [...o.groups.flat(), ...o.bottom] : sortRack(v.rack))) rack.appendChild(mkTile(t));
 
   $('players').innerHTML = v.players.map((x, i) => `
     <div class="p ${i === v.turn ? 'active' : ''} ${x.count === 1 && v.phase === 'playing' ? 'last-one' : ''}">
@@ -791,8 +821,7 @@ $('tidyBtn').addEventListener('click', () => { tidy = !tidy; render(); });
 $('rowsBtn').addEventListener('click', () => { prefs.rows = prefs.rows === 'two' ? 'one' : 'two'; savePrefs(); render(); });
 $('rackToggle').addEventListener('click', () => { rackCollapsed = !rackCollapsed; render(); });
 $('zonesBtn').addEventListener('click', () => {
-  prefs.zones = !(prefs.zones || sortMode === 'free');
-  if (!prefs.zones && sortMode === 'free') { sortMode = 'num'; saveLayout(); }
+  prefs.zones = !prefs.zones;
   savePrefs(); render();
 });
 
@@ -813,7 +842,6 @@ function showReaction(r) {
 }
 $('sortBtn').addEventListener('click', () => {
   sortMode = { num: 'color', color: 'free', free: 'num' }[sortMode];
-  if (sortMode === 'free' && !prefs.zones) { prefs.zones = true; savePrefs(); }
   saveLayout();
   if (sortMode === 'free') { flash('내 맘대로: 타일을 끌어서 순서를 바꾸고, 다 만든 묶음은 위 칸에 올려 두세요.'); $('hint').className = 'hint good'; }
   render();
@@ -867,10 +895,10 @@ $('rematchBtn').addEventListener('click', () => {
   selected.clear(); lastMoved.clear();
   if (mode === 'local') {
     const v = view;
-    game = createGame(v.players.map(p => ({ name: p.name, type: p.type, level: p.level, total: p.total || 0, wins: p.wins || 0 })), Math.random, { round: (v.round || 1) + 1 });
-    lastHumanShown = -1; return localFlow();
+    game = createGame(v.players.map(p => ({ name: p.name, type: p.type, level: p.level, total: p.total || 0, wins: p.wins || 0 })), Math.random, { round: (v.round || 1) + 1, first: Math.floor(Math.random() * v.players.length) });
+    lastHumanShown = -1; return showRoulette(game.players.map(p => p.name), game.turn, localFlow);
   }
-  if (mode === 'host') session.rematch();
+  if (mode === 'host') session.rematch(true);
 });
 $('againBtn').addEventListener('click', () => { forgetJoin(); session && session.destroy(); session = null; view = null; show('setup'); checkResume(); });
 

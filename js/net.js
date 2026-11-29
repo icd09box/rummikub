@@ -128,8 +128,8 @@ export class HostSession {
   addCpu(level) { this.host.addCpu(level); }
   removeSeat(i) { const s = this.host.seats[i]; const c = s && this.conns.get(s.token); if (c) c.close(); this.host.removeSeat(i); }
   setTurnLimit(s) { this.host.setTurnLimit(s); }
-  start() { return this.host.start(); }
-  rematch() { return this.host.rematch(); }
+  start(randomFirst = false) { return this.host.start(undefined, randomFirst); }
+  rematch(randomFirst = false) { return this.host.rematch(undefined, randomFirst); }
   dispatch(action) { this.touch(); const r = this.host.applyAction(this.mySeat, action); if (!r.ok) this.onError(r.error); return r; }
   destroy() { this.destroyed = true; clearTimeout(this.idleTimer); clearHostSave(this.storage); try { this.peer.destroy(); } catch {} }
 }
