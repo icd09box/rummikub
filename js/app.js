@@ -570,7 +570,7 @@ function render(cpuView = false) {
         return render();
       }
       lastTap = { id: t.id, at: now };
-      if (myTurn) { toggle(t.id); render(); }
+      toggle(t.id); render();   // 남의 차례에도 여러 장 골라 한꺼번에 정리
     });
     return el;
   };
@@ -635,7 +635,7 @@ function render(cpuView = false) {
   $('rowsBtn').classList.toggle('hidden', free);   // 묶음 칸이 켜져 있으면 줄 수 설정은 의미 없음
   $('zonesBtn').textContent = free ? '묶음 칸 끄기' : '묶음 칸 켜기';
   $('zonesBtn').classList.toggle('hidden', cpuView);
-  if (!myTurn) selected.clear();
+  if (!myTurn) { const mine = new Set(v.rack.map(t => t.id)); for (const id of selected) if (!mine.has(id)) selected.delete(id); }   // 남의 차례엔 내 타일 선택만 남긴다
   startCountdown(v.remaining != null ? Date.now() + v.remaining : (v.deadline || null));
 }
 
@@ -672,7 +672,7 @@ function startCountdown(deadline) {
 
 function renderSelectionBar(myTurn) {
   const bar = $('selbar');
-  if (!myTurn || selected.size === 0) { bar.classList.add('hidden'); return; }
+  if (selected.size === 0) { bar.classList.add('hidden'); return; }
   const byId = new Map([...view.table.flat(), ...view.rack].map(t => [t.id, t]));
   const ids = [...selected];
   const names = ids.slice(0, 3).map(id => tileName(byId.get(id))).join(', ') + (ids.length > 3 ? ` 외 ${ids.length - 3}장` : '');
