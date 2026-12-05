@@ -4,6 +4,10 @@ import { planCpuTurn } from './cpu.js';
 
 export const MIN_PLAYERS = 2;
 export const MAX_PLAYERS = 4;
+const TOTAL_TILES = 106;
+const MIN_POOL = 10;   // 나눠 주고도 뽑을 타일은 남게
+/** 인원수에 맞춰 실제로 나눠 줄 수 있는 최대 장수(4명 24장, 3명 32장, 2명 48장) */
+export function maxHandSize(players) { return Math.floor((TOTAL_TILES - MIN_POOL) / players); }
 
 export function createGame(playerDefs, rng = Math.random, opts = {}) {
   if (playerDefs.length < MIN_PLAYERS || playerDefs.length > MAX_PLAYERS) {
@@ -16,7 +20,7 @@ export function createGame(playerDefs, rng = Math.random, opts = {}) {
     type: d.type === 'cpu' ? 'cpu' : 'human',
     level: d.level === 'hard' ? 'hard' : 'normal',   // 컴퓨터 난이도
     wins: d.wins || 0,                                // 누적 승수
-    rack: pool.splice(0, opts.handSize || HAND_SIZE),
+    rack: pool.splice(0, Math.min(opts.handSize || HAND_SIZE, maxHandSize(playerDefs.length))),
     hasMelded: false,
     score: 0,
     total: d.total || 0,   // 이전 판까지 누적 점수

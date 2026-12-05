@@ -1,4 +1,4 @@
-import { createGame, current, moveTiles, endTurn, drawTile, resetTurn, undoMove, MIN_PLAYERS, MAX_PLAYERS, runCpuTurn } from './game.js';
+import { createGame, current, moveTiles, endTurn, drawTile, resetTurn, undoMove, MIN_PLAYERS, MAX_PLAYERS, runCpuTurn, maxHandSize } from './game.js';
 import { analyzeSet, COLORS, canExtend, offendingTiles } from './rules.js';
 import { EMOJIS } from './host.js';
 import { buildView } from './view.js';
@@ -208,7 +208,8 @@ function renderLobby(lobby) {
   $('lobbyWatchers').textContent = ws.length ? `구경 중(다음 판부터 참가): ${ws.join(', ')}` : '';
   $('turnLimit').value = String(lobby.turnLimit);
   $('handSize').value = String(lobby.handSize || 14);
-  $('turnLimitView').textContent = `${lobby.turnLimit ? `턴 제한 ${lobby.turnLimit}초` : '턴 제한 없음'} · 처음 타일 ${lobby.handSize || 14}장`;
+  const hand = lobby.handSize || 14, cap = maxHandSize(Math.max(2, lobby.players.length));
+  $('turnLimitView').textContent = `${lobby.turnLimit ? `턴 제한 ${lobby.turnLimit}초` : '턴 제한 없음'} · 처음 타일 ${hand}장${hand > cap ? ` (${lobby.players.length}명이라 ${cap}장씩)` : ''}`;
   if (isHost) {
     const n = lobby.players.length;
     $('lobbyStart').disabled = n < 2;

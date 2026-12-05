@@ -68,3 +68,13 @@ test('먼저 할 사람을 정해 시작할 수 있다', () => {
   assert.equal(current(createGame(defs, seeded, { first: 1 })).name, 'B');
   assert.equal(current(createGame(defs, seeded, { first: 2 })).name, 'C');
 });
+
+test('처음 타일 수는 인원에 맞춰 줄여 나눠 준다(뽑을 타일 10장 이상 남김)', () => {
+  const defs = n => Array.from({ length: n }, (_, i) => ({ name: 'P' + i }));
+  const g2 = createGame(defs(2), Math.random, { handSize: 30 });
+  assert.deepEqual(g2.players.map(p => p.rack.length), [30, 30]); assert.equal(g2.pool.length, 46);
+  const g3 = createGame(defs(3), Math.random, { handSize: 30 });
+  assert.equal(g3.pool.length, 16);
+  const g4 = createGame(defs(4), Math.random, { handSize: 30 });
+  assert.deepEqual(g4.players.map(p => p.rack.length), [24, 24, 24, 24]); assert.equal(g4.pool.length, 10);
+});
