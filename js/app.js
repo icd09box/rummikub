@@ -863,12 +863,15 @@ function renderChat() {
 function onChat(items) {
   const me = myName();
   const fresh = items.filter(it => it.id > chatSeen);
-  chatItems = items; chatSeen = items.length ? items[items.length - 1].id : chatSeen;
+  chatSeen = items.length ? items[items.length - 1].id : chatSeen;
+  const history = !chatItems.length && fresh.length > 1;   // 들어오자마자 받은 지난 대화는 띄우지 않음
+  chatItems = items;
+  // 이모지 반응처럼 보낸 사람 포함 모두에게 화면 위에 띄운다
+  if (!history) fresh.slice(-3).forEach(showChatToast);
   const others = fresh.filter(it => it.name !== me);
   if (!chatOpen() && others.length) {
     chatUnread += others.length;
-    others.slice(-2).forEach(showChatToast);
-    try { navigator.vibrate && navigator.vibrate(30); } catch {}
+    if (!history) { try { navigator.vibrate && navigator.vibrate(30); } catch {} }
   }
   renderChat();
 }

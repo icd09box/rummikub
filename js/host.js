@@ -7,7 +7,7 @@ export const TURN_LIMITS = [0, 60, 120];
 export const HAND_SIZES = [7, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30];   // 처음 받는 타일 수. 인원이 많으면 maxHandSize로 줄여서 나눠 준다
 export const CHAT_MAX = 80;
 export const WATCHER = -2;   // addHuman 반환값: 구경꾼으로 들어감
-export const EMOJIS = ['👍', '😂', '🔥', '⏰', '😱', '🙏'];
+export const EMOJIS = ['👍', '👏', '😂', '🤣', '😊', '😍', '😎', '🤔', '😮', '😱', '😭', '😡', '🥲', '🤯', '😴', '👀', '🔥', '💯', '🎉', '❤️', '💪', '🙏', '🤝', '⏰'];
 
 export class GameHost {
   /**
