@@ -7,7 +7,11 @@ import { HostSession, ClientSession, makeToken, loadHostSave, clearHostSave } fr
 
 const $ = id => document.getElementById(id);
 const screens = ['setup', 'lobby', 'handoff', 'game', 'over'];
-function show(name) { for (const s of screens) $(s).classList.toggle('hidden', s !== name); document.body.classList.toggle('in-game', name === 'game'); }
+function show(name) {
+  for (const s of screens) $(s).classList.toggle('hidden', s !== name); document.body.classList.toggle('in-game', name === 'game');
+  if (name === 'setup') resetChat();
+  $('chatBtn').classList.toggle('hidden', !(session && mode !== 'local' && name !== 'setup'));
+}
 // 실제로 보이는 높이. 100dvh는 안드로이드 하단 내비게이션 바까지 포함하는 경우가 있다
 function setAppH() { document.documentElement.style.setProperty('--app-h', Math.round(window.visualViewport ? visualViewport.height : innerHeight) + 'px'); }
 setAppH(); addEventListener('resize', setAppH); window.visualViewport && visualViewport.addEventListener('resize', setAppH);
@@ -36,6 +40,7 @@ let lastOneWarned = new Set();   // 마지막 한 장 경고를 사람마다 한
 let warned10 = false;             // 10초 경고음 한 번만
 let rackCollapsed = false;
 let lastReactionAt = 0;
+let localHand = 14;          // 같은 기기 모드에서 처음 받는 타일 수
 try { prefs = { ...prefs, ...JSON.parse(localStorage.getItem('rummi-prefs') || '{}') }; } catch {}
 function savePrefs() { try { localStorage.setItem('rummi-prefs', JSON.stringify(prefs)); } catch {} }
 document.body.classList.toggle('symbols', prefs.symbols);
@@ -78,7 +83,8 @@ $('startBtn').addEventListener('click', () => {
     level: row.querySelector('[data-type]').value === 'hard' ? 'hard' : 'normal',
   }));
   if (defs.length < MIN_PLAYERS || defs.length > MAX_PLAYERS) return;
-  mode = 'local'; game = createGame(defs, Math.random, { first: Math.floor(Math.random() * defs.length) }); selected.clear(); lastHumanShown = -1;
+  localHand = Number($('localHandSize').value) || 14;
+  mode = 'local'; game = createGame(defs, Math.random, { first: Math.floor(Math.random() * defs.length), handSize: localHand }); selected.clear(); lastHumanShown = -1;
   showRoulette(game.players.map(p => p.name), game.turn, localFlow);
 });
 
@@ -100,11 +106,13 @@ function startHost(name, restore = null) {
       },
       onLobby: renderLobby,
       onState: onView,
+      onChat,
       onError: msg => flash(msg),
       onStatus: st => setNetStatus(st),
     });
   } catch (e) { alert(e.message); show('setup'); return; }
   if (!restore) renderLobby(session.host.lobbyState());
+  show('lobby');
 }
 // 다른 탭의 '이어하기' 물음에 답하기
 if ('BroadcastChannel' in window) {
@@ -146,7 +154,7 @@ $('joinBtn').addEventListener('click', () => {
   if (!token) { token = makeToken(); try { sessionStorage.setItem('rummi-token-' + code, token); } catch {} }
   $('lobbyCode').textContent = code; $('lobbyLink').textContent = ''; $('qr').innerHTML = '';
   try { sessionStorage.setItem('rummi-last-join', JSON.stringify({ code, name })); } catch {}
-  $('lobbyStatus').textContent = '방에 들어가는 중…';
+  $('lobbyStatus').textContent = '방에 들어가는 중…'; $('lobbyPlayers').innerHTML = ''; $('turnLimitView').textContent = '';
   show('lobby');
   session = new ClientSession({
     code, name, token,
@@ -154,8 +162,11 @@ $('joinBtn').addEventListener('click', () => {
     onJoined: j => { $('lobbyStatus').textContent = j.watching ? '게임이 진행 중이라 구경하다가 다음 판부터 같이 해요.' : '들어왔어요. 방장이 시작하길 기다리는 중…'; },
     onLobby: renderLobby,
     onState: onView,
+    onChat,
     onError: msg => { $('lobbyStatus').textContent = msg; flash(msg); },
+    onClosed: msg => { forgetJoin(); session = null; view = null; clearInterval(countdownTimer); document.title = '루미큐브'; $('status').textContent = ''; $('timer').textContent = ''; show('setup'); showNotice(msg, null, null, 8000); },
   });
+  show('lobby');
 });
 $('leaveBtn').addEventListener('click', () => { forgetJoin(); session && session.destroy(); session = null; show('setup'); });
 $('copyLinkBtn').addEventListener('click', async () => {
@@ -196,7 +207,8 @@ function renderLobby(lobby) {
   $('lobbyWatchers').classList.toggle('hidden', !ws.length);
   $('lobbyWatchers').textContent = ws.length ? `구경 중(다음 판부터 참가): ${ws.join(', ')}` : '';
   $('turnLimit').value = String(lobby.turnLimit);
-  $('turnLimitView').textContent = lobby.turnLimit ? `턴 제한 ${lobby.turnLimit}초` : '턴 제한 없음';
+  $('handSize').value = String(lobby.handSize || 14);
+  $('turnLimitView').textContent = `${lobby.turnLimit ? `턴 제한 ${lobby.turnLimit}초` : '턴 제한 없음'} · 처음 타일 ${lobby.handSize || 14}장`;
   if (isHost) {
     const n = lobby.players.length;
     $('lobbyStart').disabled = n < 2;
@@ -206,6 +218,7 @@ function renderLobby(lobby) {
 }
 $('addCpuBtn').addEventListener('click', () => session.addCpu($('cpuLevel').value));
 $('turnLimit').addEventListener('change', () => session.setTurnLimit(Number($('turnLimit').value)));
+$('handSize').addEventListener('change', () => session.setHandSize(Number($('handSize').value)));
 $('lobbyStart').addEventListener('click', () => session.start(true));   // 먼저 할 사람은 무작위(룰렛으로 보여 줌)
 
 // ========== 로컬(핫시트) 흐름 ==========
@@ -833,6 +846,54 @@ $('emojiBar').querySelectorAll('[data-emoji]').forEach(b => b.addEventListener('
   if (session) session.dispatch({ type: 'react', emoji: b.dataset.emoji });
 }));
 document.addEventListener('click', e => { if (!e.target.closest('#emojiBar') && !e.target.closest('#emojiBtn')) $('emojiBar').classList.add('hidden'); });
+// ========== 채팅(온라인) ==========
+let chatItems = [], chatSeen = 0, chatUnread = 0;
+function myName() { return session ? session.name : ''; }
+function chatOpen() { return !$('chatPanel').classList.contains('hidden'); }
+function renderChat() {
+  const me = myName();
+  $('chatList').innerHTML = chatItems.length
+    ? chatItems.map(it => `<div class="msg${it.name === me ? ' mine' : ''}"><b>${esc(it.name)}</b><span>${esc(it.text)}</span></div>`).join('')
+    : '<p class="muted small">아직 대화가 없어요.</p>';
+  $('chatList').scrollTop = $('chatList').scrollHeight;
+  $('chatBadge').textContent = chatUnread > 9 ? '9+' : String(chatUnread);
+  $('chatBadge').classList.toggle('hidden', !chatUnread);
+}
+function onChat(items) {
+  const me = myName();
+  const fresh = items.filter(it => it.id > chatSeen);
+  chatItems = items; chatSeen = items.length ? items[items.length - 1].id : chatSeen;
+  const others = fresh.filter(it => it.name !== me);
+  if (!chatOpen() && others.length) {
+    chatUnread += others.length;
+    others.slice(-2).forEach(showChatToast);
+    try { navigator.vibrate && navigator.vibrate(30); } catch {}
+  }
+  renderChat();
+}
+function showChatToast(it) {
+  const el = document.createElement('div'); el.className = 'reaction chat';
+  el.innerHTML = `<b>${esc(it.name)}</b><span>${esc(it.text)}</span>`;
+  el.addEventListener('click', () => toggleChat(true));
+  $('reactions').appendChild(el);
+  setTimeout(() => el.remove(), 4000);
+}
+function toggleChat(open = !chatOpen()) {
+  $('chatPanel').classList.toggle('hidden', !open);
+  if (open) { chatUnread = 0; renderChat(); $('emojiBar').classList.add('hidden'); if (matchMedia('(pointer: fine)').matches) setTimeout(() => $('chatInput').focus(), 0); }   // 폰은 키보드가 화면을 가려서 읽기만 할 땐 안 띄움
+}
+function resetChat() { chatItems = []; chatSeen = 0; chatUnread = 0; $('chatPanel').classList.add('hidden'); renderChat(); }
+$('chatBtn').addEventListener('click', () => toggleChat());
+$('chatClose').addEventListener('click', () => toggleChat(false));
+$('chatForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const text = $('chatInput').value.trim();
+  if (!text || !session) return;
+  session.dispatch({ type: 'chat', text });
+  $('chatInput').value = '';
+});
+document.addEventListener('pointerdown', e => { if (chatOpen() && !e.target.closest('#chatPanel') && !e.target.closest('#chatBtn') && !e.target.closest('.reaction.chat')) toggleChat(false); });
+
 function showReaction(r) {
   const el = document.createElement('div'); el.className = 'reaction';
   el.innerHTML = `<b>${esc(r.name)}</b><span class="e">${r.emoji}</span>`;
@@ -895,7 +956,7 @@ $('rematchBtn').addEventListener('click', () => {
   selected.clear(); lastMoved.clear();
   if (mode === 'local') {
     const v = view;
-    game = createGame(v.players.map(p => ({ name: p.name, type: p.type, level: p.level, total: p.total || 0, wins: p.wins || 0 })), Math.random, { round: (v.round || 1) + 1, first: Math.floor(Math.random() * v.players.length) });
+    game = createGame(v.players.map(p => ({ name: p.name, type: p.type, level: p.level, total: p.total || 0, wins: p.wins || 0 })), Math.random, { round: (v.round || 1) + 1, first: Math.floor(Math.random() * v.players.length), handSize: localHand });
     lastHumanShown = -1; return showRoulette(game.players.map(p => p.name), game.turn, localFlow);
   }
   if (mode === 'host') session.rematch(true);

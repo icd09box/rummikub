@@ -140,3 +140,35 @@ test('구경꾼: 게임 중 참가하면 자리 -1로 들어와 상태를 받고
   assert.deepEqual(b.views.at(-1).watchers, []);
   host.destroy(); b.s.destroy();
 });
+
+test('방장이 나가면 참가자에게 방이 닫혔다고 알리고, 그 코드로는 새로 못 들어온다', async () => {
+  const host = new HostSession({ name: '방장', onLobby() {}, onState() {}, onError() {} });
+  await tick();
+  const closed = [];
+  const b = mkClient(host.code, 'B', 'tokB');
+  b.s.onClosed = m => closed.push(m);
+  await tick(40);
+  assert.equal(b.seat, 1);
+  host.destroy(); await tick(40);
+  assert.equal(closed.length, 1); assert.ok(b.s.destroyed);
+  await new Promise(r => setTimeout(r, 450));   // 방장 peer가 실제로 사라진 뒤
+  const late = []; const c = mkClient(host.code, 'C', 'tokC'); c.s.onClosed = m => late.push(m);
+  await tick(40); c.s.reconnectNow(); await tick(40);
+  assert.equal(late.length, 1); assert.ok(c.s.destroyed);
+});
+
+test('채팅이 방장↔참가자 사이에 오가고, 늦게 들어온 사람도 지난 대화를 받는다', async () => {
+  const hostChats = [];
+  const host = new HostSession({ name: '방장', onLobby() {}, onState() {}, onChat: i => hostChats.push(i), onError() {} });
+  await tick();
+  const b = mkClient(host.code, 'B', 'tokB'); const bChats = []; b.s.onChat = i => bChats.push(i);
+  await tick(40);
+  host.dispatch({ type: 'chat', text: '하이' }); await tick(20);
+  b.s.dispatch({ type: 'chat', text: '반가워' }); await tick(40);
+  assert.deepEqual(hostChats.at(-1).map(i => i.text), ['하이', '반가워']);
+  assert.deepEqual(bChats.at(-1).map(i => i.text), ['하이', '반가워']);
+  const c = mkClient(host.code, 'C', 'tokC'); const cChats = []; c.s.onChat = i => cChats.push(i);
+  await tick(40);
+  assert.deepEqual(cChats.at(-1).map(i => i.name), ['방장', 'B']);
+  b.s.destroy(); c.s.destroy(); host.destroy();
+});

@@ -2,6 +2,8 @@
 import { GameHost, WATCHER } from './host.js';
 import { APP_VERSION } from './version.js';
 export const IDLE_MS = 30 * 60 * 1000;
+export const HOST_GONE_MS = 60 * 1000;
+export const JOIN_TIMEOUT_MS = 20 * 1000;
 
 const PREFIX = 'rummikub-ko-';
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -40,13 +42,13 @@ export function clearHostSave(storage = globalThis.localStorage) { try { storage
 /** 방장: 호스트 자신도 자리 0을 차지한다. 연결은 자리 번호가 아니라 토큰으로 묶는다(자리가 당겨져도 안전). */
 export class HostSession {
   /** restore: loadHostSave()가 돌려준 저장본을 넣으면 같은 코드·같은 판으로 되살린다 */
-  constructor({ name, onLobby, onState, onError, onReady, onStatus, onIdle, restore = null, storage = globalThis.localStorage }) {
+  constructor({ name, onLobby, onState, onChat, onError, onReady, onStatus, onIdle, restore = null, storage = globalThis.localStorage }) {
     this.code = restore ? restore.code : makeCode();
     this.restoring = !!restore;
     this.name = name;
     this.storage = storage;
     this.conns = new Map();   // token -> DataConnection
-    this.onLobby = onLobby; this.onState = onState; this.onError = onError; this.onStatus = onStatus || (() => {});
+    this.onLobby = onLobby; this.onState = onState; this.onChat = onChat || (() => {}); this.onError = onError; this.onStatus = onStatus || (() => {});
     this.host = new GameHost((seat, msg) => this.deliver(seat, msg));
     this.host.onPersist = state => this.save(state);
     if (restore) { this.mySeat = 0; this.host.restore(restore.state); }
@@ -102,11 +104,16 @@ export class HostSession {
         if (seat === -1) { conn.send({ t: 'error', msg: '방이 가득 찼어요 (최대 4명).' }); setTimeout(() => conn.close(), 300); token = null; return; }
         this.conns.set(token, conn);
         conn.send({ t: 'joined', seat: seat === WATCHER ? -1 : seat, token, watching: seat === WATCHER });
+        if (this.host.chatLog.length) conn.send({ t: 'chat', items: this.host.chatLog });
         if (this.host.game) this.host.afterChange(); else this.host.broadcastLobby();
       } else if (msg.t === 'action' && token) {
         this.touch();
         const seat = this.seatOf(token);
-        if (seat < 0) return;
+        if (seat < 0) {
+          const w = this.host.watchers.find(x => x.token === token);
+          if (w && msg.action && msg.action.type === 'chat') { const r = this.host.chat(-1, w.name, msg.action.text, token); if (!r.ok) conn.send({ t: 'error', msg: r.error }); }
+          return;
+        }
         const r = this.host.applyAction(seat, msg.action);
         if (!r.ok) conn.send({ t: 'error', msg: r.error });
       } else if (msg.t === 'ping' && token) {
@@ -119,7 +126,7 @@ export class HostSession {
     conn.on('error', () => {});
   }
   deliver(seat, msg) {
-    if (seat === this.mySeat) { msg.t === 'lobby' ? this.onLobby(msg) : msg.t === 'state' && this.onState(msg.view); return; }
+    if (seat === this.mySeat) { if (msg.t === 'lobby') this.onLobby(msg); else if (msg.t === 'state') this.onState(msg.view); else if (msg.t === 'chat') this.onChat(msg.items); return; }
     const token = typeof seat === 'string' ? seat : (this.host.seats[seat] || {}).token;   // 구경꾼은 토큰으로 직접
     if (!token) return;
     const c = this.conns.get(token); if (c && c.open) { try { c.send(msg); } catch {} }
@@ -128,16 +135,26 @@ export class HostSession {
   addCpu(level) { this.host.addCpu(level); }
   removeSeat(i) { const s = this.host.seats[i]; const c = s && this.conns.get(s.token); if (c) c.close(); this.host.removeSeat(i); }
   setTurnLimit(s) { this.host.setTurnLimit(s); }
+  setHandSize(n) { this.host.setHandSize(n); }
   start(randomFirst = false) { return this.host.start(undefined, randomFirst); }
   rematch(randomFirst = false) { return this.host.rematch(undefined, randomFirst); }
   dispatch(action) { this.touch(); const r = this.host.applyAction(this.mySeat, action); if (!r.ok) this.onError(r.error); return r; }
-  destroy() { this.destroyed = true; clearTimeout(this.idleTimer); clearHostSave(this.storage); try { this.peer.destroy(); } catch {} }
+  /** 방장이 나가면 방을 닫는다: 참가자에게 알리고, 저장본을 지워 같은 코드로 다시 열리지 않게 한다 */
+  destroy() {
+    this.destroyed = true; clearTimeout(this.idleTimer); clearHostSave(this.storage);
+    for (const c of this.conns.values()) { try { c.open && c.send({ t: 'closed' }); } catch {} }
+    // 바로 끊으면 'closed'가 못 가고 사라질 수 있어 잠깐 기다린다
+    const t = setTimeout(() => { try { this.peer.destroy(); } catch {} }, this.conns.size ? 400 : 0);
+    if (t && t.unref) t.unref();
+  }
 }
 
 /** 참가자: 연결이 끊기면 같은 토큰으로 자동 재접속(자리 복구) */
 export class ClientSession {
-  constructor({ code, name, token, onLobby, onState, onError, onJoined, onStatus, onVersion }) {
-    this.onVersion = onVersion;
+  constructor({ code, name, token, onLobby, onState, onChat, onError, onJoined, onStatus, onVersion, onClosed }) {
+    this.onVersion = onVersion; this.onChat = onChat || (() => {}); this.onClosed = onClosed || (() => {});
+    this.everJoined = false;
+    this.lostAt = 0;   // 방장과 끊긴 시각(다시 붙으면 0)
     this.code = code.toUpperCase().trim();
     this.name = name;
     this.token = token || makeToken();
@@ -149,14 +166,27 @@ export class ClientSession {
     this.peer.on('open', () => this.connect());
     this.peer.on('disconnected', () => { if (!this.destroyed) setTimeout(() => !this.destroyed && this.peer.reconnect(), 1000); });
     this.peer.on('error', e => {
-      if (e.type === 'peer-unavailable') { this.onStatus('reconnecting'); this.onError(this.attempt === 0 ? '해당 코드의 방을 찾을 수 없어요.' : '방장을 다시 찾는 중…'); this.scheduleReconnect(); }
+      if (e.type === 'peer-unavailable') {
+        if (!this.everJoined && this.attempt >= 2) return this.close('없는 방이거나 방장이 나가서 닫힌 방이에요.');
+        if (this.giveUpIfLost()) return;
+        this.onStatus('reconnecting'); this.onError(this.everJoined ? '방장을 다시 찾는 중…' : '방을 찾는 중…'); this.scheduleReconnect();
+      }
       else this.onError(e.type || String(e));
     });
     // 화면이 다시 켜지면 즉시 연결 점검
     this.onVisible = () => { if (document.visibilityState === 'visible' && !this.isOpen()) this.reconnectNow(); };
     document.addEventListener('visibilitychange', this.onVisible);
-    this.pingTimer = setInterval(() => { if (this.isOpen()) { try { this.conn.send({ t: 'ping' }); } catch {} } }, 15000);
+    // 없는 방이면 PeerJS가 오류를 한 번만 주고 다음 시도는 소식 없이 멈추기도 해서, 시간으로도 끊는다
+    this.joinTimer = setTimeout(() => { if (!this.everJoined) this.close('없는 방이거나 방장이 나가서 닫힌 방이에요.'); }, JOIN_TIMEOUT_MS);
+    if (this.joinTimer && this.joinTimer.unref) this.joinTimer.unref();
+    this.pingTimer = setInterval(() => { if (this.isOpen()) { try { this.conn.send({ t: 'ping' }); } catch {} } else this.giveUpIfLost(); }, 15000);
   }
+  /** 방장이 탭을 닫고 1분 넘게 안 돌아오면 방이 닫힌 걸로 본다(새로고침 복구는 보통 몇 초) */
+  giveUpIfLost() {
+    if (this.lostAt && Date.now() - this.lostAt > HOST_GONE_MS) { this.close('방장이 나가서 방이 닫혔어요.'); return true; }
+    return false;
+  }
+  close(msg) { if (this.destroyed) return; this.destroy(); this.onClosed(msg); }
   isOpen() { return !!(this.conn && this.conn.open); }
   connect() {
     if (this.destroyed) return;
@@ -167,7 +197,9 @@ export class ClientSession {
     conn.on('open', () => { conn.send({ t: 'join', name: this.name, token: this.token, v: APP_VERSION }); });
     conn.on('data', msg => {
       if (!msg || typeof msg !== 'object') return;
-      if (msg.t === 'joined') { this.mySeat = msg.seat; this.watching = !!msg.watching; this.attempt = 1; this.onStatus('ok'); this.onJoined && this.onJoined(msg); }
+      if (msg.t === 'joined') { this.mySeat = msg.seat; this.watching = !!msg.watching; this.attempt = 1; this.everJoined = true; this.lostAt = 0; this.onStatus('ok'); this.onJoined && this.onJoined(msg); }
+      else if (msg.t === 'closed') this.close('방장이 나가서 방이 닫혔어요.');
+      else if (msg.t === 'chat') this.onChat(msg.items);
       else if (msg.t === 'lobby') this.onLobby(msg);
       else if (msg.t === 'state') this.onState(msg.view);
       else if (msg.t === 'error') this.onError(msg.msg);
@@ -178,6 +210,7 @@ export class ClientSession {
   }
   scheduleReconnect() {
     if (this.destroyed || this.reconnectTimer) return;
+    if (this.everJoined && !this.lostAt) this.lostAt = Date.now();
     this.onStatus('reconnecting');
     const delay = Math.min(1500 * Math.max(1, this.attempt), 8000);
     this.reconnectTimer = setTimeout(() => { this.reconnectTimer = null; this.reconnectNow(); }, delay);
@@ -193,7 +226,7 @@ export class ClientSession {
   }
   destroy() {
     this.destroyed = true;
-    clearInterval(this.pingTimer); clearTimeout(this.reconnectTimer);
+    clearInterval(this.pingTimer); clearTimeout(this.reconnectTimer); clearTimeout(this.joinTimer);
     document.removeEventListener('visibilitychange', this.onVisible);
     try { this.peer.destroy(); } catch {}
   }

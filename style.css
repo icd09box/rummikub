@@ -229,6 +229,22 @@ button.help.emoji { margin-left: 4px; font-size: 14px; }
 .reaction { background: rgba(21,32,26,.92); border: 1px solid var(--accent); border-radius: 20px; padding: 4px 12px; font-size: 15px; animation: reactPop 2.6s ease forwards; }
 .reaction b { color: var(--accent); margin-right: 6px; font-size: 13px; }
 .reaction .e { font-size: 24px; vertical-align: middle; }
+.reaction.chat { pointer-events: auto; cursor: pointer; max-width: min(320px, calc(100vw - 32px)); border-radius: 14px; animation-duration: 4s; overflow-wrap: anywhere; }
+
+/* 채팅 */
+button.help.emoji { position: relative; }
+.badge { position: absolute; top: -5px; right: -7px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: #e5484d; color: #fff; font-size: 10px; font-weight: 800; line-height: 16px; text-align: center; }
+.chat-panel { position: fixed; top: 44px; right: 10px; z-index: 1600; width: min(340px, calc(100vw - 20px)); max-height: min(60vh, calc(var(--app-h, 100dvh) - 56px)); display: flex; flex-direction: column; background: var(--panel); border: 1px solid #5a6e5c; border-radius: 14px; box-shadow: 0 6px 18px rgba(0,0,0,.5); }
+.chat-head { display: flex; justify-content: space-between; align-items: center; padding: 6px 6px 6px 12px; font-weight: 700; font-size: 13px; }
+.chat-list { flex: 1; min-height: 80px; overflow-y: auto; padding: 4px 10px; display: flex; flex-direction: column; gap: 4px; }
+.chat-list .msg { align-self: flex-start; max-width: 85%; background: rgba(255,255,255,.08); border-radius: 12px; padding: 4px 10px; font-size: 14px; overflow-wrap: anywhere; }
+.chat-list .msg b { display: block; font-size: 11px; color: var(--accent); }
+.chat-list .msg.mine { align-self: flex-end; background: rgba(143,219,36,.22); }
+.chat-list .msg.mine b { display: none; }
+.chat-form { display: flex; gap: 6px; padding: 8px; border-top: 1px solid #3d4f3f; }
+.chat-form input { flex: 1; min-width: 0; font-size: 16px; padding: 7px 10px; background: var(--input); color: var(--text); border: 1px solid #44584a; border-radius: 10px; }
+body.light .chat-list .msg { background: rgba(0,0,0,.06); } body.light .chat-list .msg.mine { background: rgba(110,170,20,.25); }
+.chat-form button { padding: 7px 12px; }
 
 /* 문제 타일 짚기 */
 @keyframes badShake { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-2px); } 75% { transform: translateX(2px); } }
@@ -363,7 +379,7 @@ body.light { --bg: #eef2ea; --panel: #ffffff; --panel2: #e6ece3; --text: #1b2a1e
 body.light .status { color: #4d7c0f; } body.light .hint.good { color: #4d7c0f; } body.light button.accent { color: #4d7c0f; border-color: #4d7c0f; }
 body.light button { border-color: #b9c6b6; } body.light .topbar { border-bottom: 1px solid #c9d3c6; }
 body.light .set { background: rgba(0,0,0,.08); } body.light .last-turn { background: #fff4c2; color: #5a4a00; border-color: #e6d98a; }
-body.light .emoji-bar, body.light .reaction { background: #fff; color: #1b2a1e; } body.light .modal-box { color: var(--text); }
+body.light .emoji-bar, body.light .reaction, body.light .chat-panel { background: #fff; color: #1b2a1e; } body.light .modal-box { color: var(--text); }
 body.light .selbar { background: #e3eedd; } body.light .code-box { background: var(--input); } body.light .lobby-card .players .p { background: var(--input); }
 body.light .over-card .scores { background: var(--input); } body.light .resume { background: #fff4c2; color: #5a4a00; }
 body.light .hero-tiles .tile, body.light .tile { box-shadow: 0 1px 3px rgba(0,0,0,.25); }

@@ -16,7 +16,7 @@ export function createGame(playerDefs, rng = Math.random, opts = {}) {
     type: d.type === 'cpu' ? 'cpu' : 'human',
     level: d.level === 'hard' ? 'hard' : 'normal',   // 컴퓨터 난이도
     wins: d.wins || 0,                                // 누적 승수
-    rack: pool.splice(0, HAND_SIZE),
+    rack: pool.splice(0, opts.handSize || HAND_SIZE),
     hasMelded: false,
     score: 0,
     total: d.total || 0,   // 이전 판까지 누적 점수

@@ -157,3 +157,29 @@ test('게임 중 들어온 사람은 구경꾼, 다음 판부터 자리를 받�
   const vC = sent.filter(x => x.seat === 2 && x.msg.t === 'state').at(-1).msg.view;
   assert.equal(vC.watching, false); assert.equal(vC.players[0].wins, 1);
 });
+
+test('처음 받는 타일 수를 정하면 그만큼 나눠 주고, 목록에 없는 값은 14장', () => {
+  const { h, sent } = mkHost();
+  h.addHuman('A', 'ta'); h.addHuman('B', 'tb');
+  h.setHandSize(20);
+  assert.equal(sent.filter(x => x.msg.t === 'lobby').at(-1).msg.handSize, 20);
+  assert.ok(h.start(seeded));
+  assert.deepEqual(h.game.players.map(p => p.rack.length), [20, 20]);
+  assert.equal(h.game.pool.length, 106 - 40);
+  h.setHandSize(7);   // 게임 중엔 안 바뀜
+  assert.equal(h.handSize, 20);
+  const h2 = mkHost().h; h2.setHandSize(99); assert.equal(h2.handSize, 14);
+});
+
+test('채팅: 로비에서도 보내지고 모두에게 같은 목록이 가며, 빈 글·연타는 막는다', () => {
+  const { h, sent } = mkHost();
+  h.addHuman('A', 'ta'); h.addHuman('B', 'tb');
+  assert.equal(h.applyAction(1, { type: 'chat', text: '  안녕   하세요 ' }).ok, true);
+  const msgs = sent.filter(x => x.msg.t === 'chat');
+  assert.deepEqual(msgs.map(x => x.seat).sort(), [0, 1]);
+  assert.deepEqual(msgs[0].msg.items.map(i => [i.name, i.text]), [['B', '안녕 하세요']]);
+  assert.equal(h.applyAction(1, { type: 'chat', text: '또' }).ok, false);   // 0.5초 안 연타
+  assert.equal(h.applyAction(0, { type: 'chat', text: '   ' }).ok, false);
+  assert.equal(h.applyAction(0, { type: 'chat', text: 'x'.repeat(200) }).ok, true);
+  assert.equal(h.chatLog.at(-1).text.length, 80);
+});
