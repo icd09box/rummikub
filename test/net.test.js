@@ -127,18 +127,23 @@ test('방장 저장본: 게임 중엔 localStorage에 남고, 복구하면 같�
   assert.equal(loadHostSave(storage), null);
 });
 
-test('구경꾼: 게임 중 참가하면 자리 -1로 들어와 상태를 받고, 나가면 목록에서 빠진다', async () => {
+test('게임 중: 새 닉네임은 거절, 같은 닉네임은 다른 기기에서도 원래 자리로 들어오고 옛 연결은 끝난다', async () => {
   const host = new HostSession({ name: '방장', onLobby() {}, onState() {}, onError() {} });
   await tick();
-  const b = mkClient(host.code, 'B', 'tokB'); await tick();
+  const b = mkClient(host.code, 'B', 'tokB'); const bClosed = []; b.s.onClosed = m => bClosed.push(m);
+  await tick();
   host.start(); await tick();
-  const c = mkClient(host.code, 'C', 'tokC'); await tick(40);
-  assert.equal(c.seat, -1); assert.ok(c.s.watching);
-  assert.ok(c.views.at(-1).watching);
-  assert.deepEqual(b.views.at(-1).watchers, ['C']);
-  c.s.conn.close(); c.s.destroy(); await tick(40);   // 가짜 Peer는 destroy가 연결을 안 닫아 직접 닫음
-  assert.deepEqual(b.views.at(-1).watchers, []);
-  host.destroy(); b.s.destroy();
+  const c = mkClient(host.code, 'C', 'tokC'); const cClosed = []; c.s.onClosed = m => cClosed.push(m);
+  await tick(40);
+  assert.equal(c.seat, -1); assert.equal(cClosed.length, 1); assert.ok(c.s.destroyed);
+  const rack = b.views.at(-1).rack.map(t => t.id);
+  const b2 = mkClient(host.code, 'B', 'tokB2'); await tick(40);
+  assert.equal(b2.seat, 1); assert.deepEqual(b2.views.at(-1).rack.map(t => t.id), rack);
+  assert.equal(bClosed.length, 1); assert.ok(b.s.destroyed);
+  host.dispatch({ type: 'draw' }); await tick(40);
+  b2.s.dispatch({ type: 'draw' }); await tick(40);
+  assert.equal(host.host.game.turn, 0, '새 기기의 행동이 자리 1로 처리돼야 함');
+  host.destroy(); b2.s.destroy();
 });
 
 test('방장이 나가면 참가자에게 방이 닫혔다고 알리고, 그 코드로는 새로 못 들어온다', async () => {

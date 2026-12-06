@@ -14,7 +14,6 @@ export function buildView(g, seat, extra = {}) {
     pool: g.pool.length,
     table: g.table,
     rack: me ? me.rack : [],
-    watching: !me,
     newIds: g.snapshot.rack.map(t => t.id),              // 이번 턴 손패에서 나온 타일 표시용
     snapshotSetKeys: g.snapshot.table.map(s => s.map(t => t.id).sort().join(',')),
     changed,

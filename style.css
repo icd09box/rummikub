@@ -376,7 +376,6 @@ button.big { width: 100%; padding: 14px; font-size: 16px; border-radius: 12px; m
 @keyframes flyIn { 0% { opacity: 0; transform: translateY(-40px) scale(1.25) rotate(-6deg); } 60% { opacity: 1; transform: translateY(4px) scale(1.05); } 100% { transform: none; } }
 .tile.fly-in { animation: flyIn .5s cubic-bezier(.2,.8,.3,1.2) both; }
 .players .p .wins { color: #ffd54a; font-size: 11px; margin-left: 4px; }
-.watching-note { color: var(--muted); font-size: 13px; padding: 10px; text-align: center; width: 100%; }
 
 /* 라이트 테마 */
 body.light { --bg: #eef2ea; --panel: #ffffff; --panel2: #e6ece3; --text: #1b2a1e; --muted: #5a6a5c; --accent-text: #112200;

@@ -1,5 +1,5 @@
 // PeerJS 연결 층. 방장: 코드 발급 + 참가자 연결 수신. 참가자: 코드로 접속(끊기면 자동 재접속).
-import { GameHost, WATCHER } from './host.js';
+import { GameHost, IN_GAME } from './host.js';
 import { APP_VERSION } from './version.js';
 export const IDLE_MS = 30 * 60 * 1000;
 export const HOST_GONE_MS = 60 * 1000;
@@ -100,20 +100,24 @@ export class HostSession {
         if (msg.v && msg.v !== APP_VERSION) conn.send({ t: 'version', host: APP_VERSION, mine: msg.v });
         const old = this.conns.get(token);
         if (old && old !== conn) { try { old.close(); } catch {} }
+        const before = this.host.seats.map(s => s.token);
         const seat = this.host.addHuman(String(msg.name || '').slice(0, 10) || '손님', token);
-        if (seat === -1) { conn.send({ t: 'error', msg: '방이 가득 찼어요 (최대 4명).' }); setTimeout(() => conn.close(), 300); token = null; return; }
+        if (seat < 0) { conn.send({ t: 'denied', msg: seat === IN_GAME ? '게임 중인 방이에요. 이 판에 있던 닉네임으로만 다시 들어올 수 있어요.' : '방이 가득 찼어요 (최대 4명).' }); setTimeout(() => conn.close(), 300); token = null; return; }
         this.conns.set(token, conn);
-        conn.send({ t: 'joined', seat: seat === WATCHER ? -1 : seat, token, watching: seat === WATCHER });
+        const prev = before[seat] !== token && this.conns.get(before[seat]);
+        if (prev) {
+          // 옛 연결이 살아나 자리를 도로 가져가지 않게 끝내라고 알린다
+          this.conns.delete(before[seat]);
+          try { prev.send({ t: 'denied', msg: '같은 닉네임으로 다른 곳에서 들어와서 여기 연결은 끊었어요.' }); } catch {}
+          setTimeout(() => { try { prev.close(); } catch {} }, 300);
+        }
+        conn.send({ t: 'joined', seat, token });
         if (this.host.chatLog.length) conn.send({ t: 'chat', items: this.host.chatLog });
         if (this.host.game) this.host.afterChange(); else this.host.broadcastLobby();
       } else if (msg.t === 'action' && token) {
         this.touch();
         const seat = this.seatOf(token);
-        if (seat < 0) {
-          const w = this.host.watchers.find(x => x.token === token);
-          if (w && msg.action && msg.action.type === 'chat') { const r = this.host.chat(-1, w.name, msg.action.text, token); if (!r.ok) conn.send({ t: 'error', msg: r.error }); }
-          return;
-        }
+        if (seat < 0) return;
         const r = this.host.applyAction(seat, msg.action);
         if (!r.ok) conn.send({ t: 'error', msg: r.error });
       } else if (msg.t === 'ping' && token) {
@@ -121,13 +125,13 @@ export class HostSession {
       }
     });
     conn.on('close', () => {
-      if (token && this.conns.get(token) === conn) { this.conns.delete(token); const seat = this.seatOf(token); if (seat >= 0) this.host.disconnect(seat); else this.host.removeWatcher(token); }
+      if (token && this.conns.get(token) === conn) { this.conns.delete(token); const seat = this.seatOf(token); if (seat >= 0) this.host.disconnect(seat); }
     });
     conn.on('error', () => {});
   }
   deliver(seat, msg) {
     if (seat === this.mySeat) { if (msg.t === 'lobby') this.onLobby(msg); else if (msg.t === 'state') this.onState(msg.view); else if (msg.t === 'chat') this.onChat(msg.items); return; }
-    const token = typeof seat === 'string' ? seat : (this.host.seats[seat] || {}).token;   // 구경꾼은 토큰으로 직접
+    const token = (this.host.seats[seat] || {}).token;
     if (!token) return;
     const c = this.conns.get(token); if (c && c.open) { try { c.send(msg); } catch {} }
   }
@@ -199,8 +203,9 @@ export class ClientSession {
     conn.on('open', () => { conn.send({ t: 'join', name: this.name, token: this.token, v: APP_VERSION }); });
     conn.on('data', msg => {
       if (!msg || typeof msg !== 'object') return;
-      if (msg.t === 'joined') { this.mySeat = msg.seat; this.watching = !!msg.watching; this.attempt = 1; this.everJoined = true; this.lostAt = 0; this.onStatus('ok'); this.onJoined && this.onJoined(msg); }
+      if (msg.t === 'joined') { this.mySeat = msg.seat; this.attempt = 1; this.everJoined = true; this.lostAt = 0; this.onStatus('ok'); this.onJoined && this.onJoined(msg); }
       else if (msg.t === 'closed') this.close('방장이 나가서 방이 닫혔어요.');
+      else if (msg.t === 'denied') this.close(msg.msg);
       else if (msg.t === 'chat') this.onChat(msg.items);
       else if (msg.t === 'lobby') this.onLobby(msg);
       else if (msg.t === 'state') this.onState(msg.view);

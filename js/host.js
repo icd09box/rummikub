@@ -6,7 +6,7 @@ export const FIRST_TURN_DELAY = 3800;   // 판 시작 룰렛(약 3.5초)이 끝�
 export const TURN_LIMITS = [0, 60, 120];
 export const HAND_SIZES = [7, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30];   // 처음 받는 타일 수. 인원이 많으면 maxHandSize로 줄여서 나눠 준다
 export const CHAT_MAX = 80;
-export const WATCHER = -2;   // addHuman 반환값: 구경꾼으로 들어감
+export const IN_GAME = -2;   // addHuman 반환값: 게임 중이라 새 사람은 못 들어옴
 export const EMOJIS = ['👍', '👏', '😂', '🤣', '😊', '😍', '😎', '🤔', '😮', '😱', '😭', '😡', '🥲', '🤯', '😴', '👀', '🔥', '💯', '🎉', '❤️', '💪', '🙏', '🤝', '⏰'];
 
 export class GameHost {
@@ -19,7 +19,6 @@ export class GameHost {
     this.setTimeout = timers.setTimeout || ((f, ms) => setTimeout(f, ms));
     this.clearTimeout = timers.clearTimeout || (id => clearTimeout(id));
     this.seats = [];       // { name, type:'human'|'cpu', token, connected, level }
-    this.watchers = [];    // 게임 중 들어온 구경꾼 { name, token } — 다음 판부터 자리를 받는다
     this.game = null;
     this.turnLimit = 0;    // 초, 0 = 없음
     this.handSize = 14;
@@ -37,13 +36,12 @@ export class GameHost {
   // ---------- 저장·복구 ----------
   /** JSON으로 저장할 수 있는 전체 상태 */
   serialize() {
-    return { seats: this.seats, watchers: this.watchers, game: this.game, turnLimit: this.turnLimit, handSize: this.handSize, items: this.items, events: this.events, round: this.round, savedAt: Date.now() };
+    return { seats: this.seats, game: this.game, turnLimit: this.turnLimit, handSize: this.handSize, items: this.items, events: this.events, round: this.round, savedAt: Date.now() };
   }
   /** serialize()한 상태로 되살림. 타이머·CPU 차례는 다시 돈다. */
   restore(data) {
     this.seats = data.seats.map(s => ({ ...s, connected: s.type === 'cpu' || s.token === 'host' }));
     this.turnLimit = data.turnLimit || 0; this.handSize = data.handSize || 14; this.items = !!data.items; this.events = EVENT_GAPS.includes(data.events) ? data.events : 0; this.round = data.round || 0;
-    this.watchers = [];   // 구경꾼은 다시 접속하면서 되살아난다
     this.game = data.game || null;
     if (this.game) this.game.players.forEach((p, i) => { p.connected = this.seats[i].connected; });
     if (this.game && this.game.phase === 'playing') this.afterChange(true); else if (this.game) this.broadcastState(); else this.broadcastLobby();
@@ -52,25 +50,15 @@ export class GameHost {
 
   // ---------- 로비 ----------
   addHuman(name, token) {
-    const existing = this.seats.findIndex(s => s.token === token);
-    if (existing >= 0) {
-      this.seats[existing].connected = true;
-      if (this.game) { this.game.players[existing].connected = true; this.afterChange(); } else this.broadcastLobby();
-      return existing;
+    let idx = this.seats.findIndex(s => s.token === token);
+    // 다른 브라우저·기기로 다시 들어오면 토큰이 달라지고, 폰에선 옛 연결이 끊긴 걸 늦게 알아채기도 해서 같은 닉네임이면 그 자리를 넘겨준다(방장 자리 제외)
+    if (idx < 0) idx = this.seats.findIndex(s => s.type === 'human' && s.token !== 'host' && s.name === name);
+    if (idx >= 0) {
+      const s = this.seats[idx]; s.token = token; s.connected = true;
+      if (this.game) { this.game.players[idx].connected = true; this.afterChange(); } else this.broadcastLobby();
+      return idx;
     }
-    if (this.game) {
-      // 게임 중: 같은 이름으로 재접속 시 자리 복구, 아니면 구경꾼(다음 판부터 참가)
-      const idx = this.seats.findIndex(s => s.type === 'human' && !s.connected && s.name === name);
-      if (idx >= 0) {
-        this.seats[idx].token = token; this.seats[idx].connected = true;
-        this.game.players[idx].connected = true;
-        this.afterChange();
-        return idx;
-      }
-      if (!this.watchers.some(w => w.token === token)) this.watchers.push({ name, token });
-      this.afterChange();
-      return WATCHER;
-    }
+    if (this.game) return IN_GAME;
     if (this.seats.length >= 4) return -1;
     this.seats.push({ name, type: 'human', token, connected: true });
     this.broadcastLobby();
@@ -82,7 +70,6 @@ export class GameHost {
     this.seats.push({ name: level === 'hard' ? `컴퓨터 ${n} (어려움)` : `컴퓨터 ${n}`, type: 'cpu', token: null, connected: true, level: level === 'hard' ? 'hard' : 'normal' });
     this.broadcastLobby(); return true;
   }
-  removeWatcher(token) { const n = this.watchers.length; this.watchers = this.watchers.filter(w => w.token !== token); if (n !== this.watchers.length) { if (this.game) this.broadcastState(); else this.broadcastLobby(); } }
   removeSeat(idx) {
     if (this.game || idx === 0) return;
     this.seats.splice(idx, 1); this.broadcastLobby();
@@ -92,9 +79,9 @@ export class GameHost {
   setEvents(n) { if (this.game) return; this.events = EVENT_GAPS.includes(n) ? n : 0; this.broadcastLobby(); }
   setHandSize(n) { if (this.game) return; this.handSize = HAND_SIZES.includes(n) ? n : 14; this.broadcastLobby(); }
   lobbyState() {
-    return { t: 'lobby', players: this.seats.map(s => ({ name: s.name, type: s.type, connected: s.connected, level: s.level, wins: s.wins || 0 })), watchers: this.watchers.map(w => w.name), turnLimit: this.turnLimit, handSize: this.handSize, items: this.items, events: this.events };
+    return { t: 'lobby', players: this.seats.map(s => ({ name: s.name, type: s.type, connected: s.connected, level: s.level, wins: s.wins || 0 })), turnLimit: this.turnLimit, handSize: this.handSize, items: this.items, events: this.events };
   }
-  broadcastLobby() { const l = this.lobbyState(); this.seats.forEach((s, i) => s.type === 'human' && this.send(i, l)); this.watchers.forEach(w => this.send(w.token, l)); this.persist(); }
+  broadcastLobby() { const l = this.lobbyState(); this.seats.forEach((s, i) => s.type === 'human' && this.send(i, l)); this.persist(); }
 
   canStart() { return !this.game && this.seats.length >= 2 && this.seats.length <= 4; }
   start(rng, randomFirst = false) {
@@ -113,12 +100,6 @@ export class GameHost {
     this.game.players.forEach((p, i) => { this.seats[i].wins = p.wins || 0; });
     this.round += 1;
     this.game = null;
-    // 구경하던 사람은 빈자리가 있으면 이번 판부터 참가
-    while (this.watchers.length && this.seats.length < 4) {
-      const w = this.watchers.shift();
-      this.seats.push({ name: w.name, type: 'human', token: w.token, connected: true });
-      this._totals.push(0);
-    }
     return this.start(rng, randomFirst);
   }
 
@@ -199,7 +180,6 @@ export class GameHost {
   broadcastChat() {
     const m = { t: 'chat', items: this.chatLog };
     this.seats.forEach((s, i) => s.type === 'human' && this.send(i, m));
-    this.watchers.forEach(w => this.send(w.token, m));
   }
 
   // ---------- 턴 진행 ----------
@@ -235,12 +215,11 @@ export class GameHost {
   clearTimer() { if (this._timer) this.clearTimeout(this._timer); this._timer = null; }
   broadcastState() {
     // 시계가 다른 폰끼리 어긋나지 않게 절대 시각 대신 '남은 ms'를 보낸다
-    const extra = { remaining: this.deadline ? Math.max(0, this.deadline - Date.now()) : null, watchers: this.watchers.map(w => w.name) };
+    const extra = { remaining: this.deadline ? Math.max(0, this.deadline - Date.now()) : null };
     this.seats.forEach((s, i) => {
       if (s.type !== 'human') return;
       this.send(i, { t: 'state', view: buildView(this.game, i, extra) });
     });
-    this.watchers.forEach(w => this.send(w.token, { t: 'state', view: buildView(this.game, -1, extra) }));
     this.persist();
   }
 }

@@ -159,7 +159,7 @@ $('joinBtn').addEventListener('click', () => {
   session = new ClientSession({
     code, name, token,
     onVersion: () => showNotice('방장과 앱 버전이 달라요. 새로고침하면 맞춰져요.', '새로고침', () => location.reload()),
-    onJoined: j => { $('lobbyStatus').textContent = j.watching ? '게임이 진행 중이라 구경하다가 다음 판부터 같이 해요.' : '들어왔어요. 방장이 시작하길 기다리는 중…'; },
+    onJoined: () => { $('lobbyStatus').textContent = '들어왔어요. 방장이 시작하길 기다리는 중…'; },
     onLobby: renderLobby,
     onState: onView,
     onChat,
@@ -203,9 +203,6 @@ function renderLobby(lobby) {
     </div>`).join('');
   $('lobbyPlayers').querySelectorAll('[data-remove]').forEach(b => b.addEventListener('click', () => session.removeSeat(Number(b.dataset.remove))));
   $('hostControls').classList.toggle('hidden', !isHost);
-  const ws = lobby.watchers || [];
-  $('lobbyWatchers').classList.toggle('hidden', !ws.length);
-  $('lobbyWatchers').textContent = ws.length ? `구경 중(다음 판부터 참가): ${ws.join(', ')}` : '';
   $('turnLimit').value = String(lobby.turnLimit);
   $('handSize').value = String(lobby.handSize || 14);
   $('itemsMode').value = lobby.items ? '1' : '0'; $('eventsMode').value = String(lobby.events || 0);
@@ -323,7 +320,7 @@ function showChooser(title, html, onPick) {
 }
 function renderItems(v, myTurn) {
   const bar = $('itemBar');
-  bar.classList.toggle('hidden', !v.itemsOn || v.watching);
+  bar.classList.toggle('hidden', !v.itemsOn);
   if (!v.itemsOn) { bar.innerHTML = ''; return; }
   bar.innerHTML = v.items.length
     ? v.items.map((k, i) => `<button class="mini item" data-item="${k}" data-i="${i}" title="${esc(ITEMS[k].desc)}" ${myTurn && !v.itemUsed ? '' : 'disabled'}>${ITEMS[k].icon}<span class="nm"> ${ITEMS[k].name}</span></button>`).join('')
@@ -658,12 +655,10 @@ function render(cpuView = false) {
 
   if (flySet) setTimeout(() => { try { flySet.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch {} }, 50);
   const rack = $('rack'); rack.innerHTML = '';
-  if (v.watching) { const n = document.createElement('div'); n.className = 'watching-note'; n.textContent = '구경 중이에요. 이 판이 끝나면 다음 판부터 같이 해요.'; rack.appendChild(n); }
   rack.classList.toggle('two', prefs.rows === 'two');
   rack.classList.toggle('collapsed', rackCollapsed);
   $('rackBar').classList.toggle('collapsed', rackCollapsed);
-  $('rackInfo').textContent = cpuView ? '' : v.watching ? '구경 중' : `내 타일 ${v.rack.length}장${rackCollapsed ? ' (접힘 — 여기로 끌어오면 돌아와요)' : ''}`;
-  if (v.watchers && v.watchers.length && !v.watching) $('status').textContent += ` · 구경 ${v.watchers.length}명`;
+  $('rackInfo').textContent = cpuView ? '' : `내 타일 ${v.rack.length}장${rackCollapsed ? ' (접힘 — 여기로 끌어오면 돌아와요)' : ''}`;
   $('rackToggle').textContent = rackCollapsed ? '▲ 타일 칸 올리기' : '▼ 타일 칸 내리기';
   $('rowsBtn').classList.toggle('on', prefs.rows === 'two');
   $('emojiBtn').classList.toggle('hidden', mode === 'local');
@@ -726,7 +721,6 @@ function render(cpuView = false) {
 
   const me = v.players[v.seat];
   if (cpuView) $('status').textContent = '';
-  else if (v.watching) $('status').textContent = '구경 중';
   else if (myTurn) $('status').textContent = '내 차례';
   else { const cur = v.players[v.turn]; $('status').textContent = cur && cur.type === 'cpu' ? `${cur.name.replace(/ \(어려움\)$/, '')} 생각 중…` : `${v.currentName} 차례`; }   // 좁은 상단바에 맞게 짧게
   if (v.event && !cpuView) { const e = EVENTS[v.event.kind]; $('status').textContent += ` · ${e.icon}${e.name}`; $('status').title = e.desc; } else $('status').title = '';
@@ -1008,7 +1002,7 @@ function renderOver(v) {
   const multi = round > 1;
   $('scoreTable').innerHTML = `<tr><th>플레이어</th><th>남은 타일</th><th>이번 판</th>${multi ? '<th>누적</th><th>승</th>' : ''}</tr>` +
     v.players.map((p, i) => `<tr class="${i === v.winner ? 'winner' : ''}"><td>${esc(p.name)}</td><td>${p.count}장</td><td>${sign(p.score)}</td>${multi ? `<td class="total">${sign(p.total || 0)}</td><td>${p.wins || 0}</td>` : ''}</tr>`).join('');
-  $('rematchWait').textContent = v.watching ? '다음 판부터 같이 해요. 방장이 시작하길 기다리는 중…' : '방장이 다음 판을 시작하길 기다리는 중…';
+  $('rematchWait').textContent = '방장이 다음 판을 시작하길 기다리는 중…';
   const canRematch = mode !== 'client';
   $('rematchBtn').classList.toggle('hidden', !canRematch);
   $('rematchWait').classList.toggle('hidden', canRematch);

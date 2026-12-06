@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { GameHost } from '../js/host.js';
+import { GameHost, IN_GAME } from '../js/host.js';
 
 const seeded = (s => () => (s = (s * 16807) % 2147483647) / 2147483647)(7);
 function mkHost() {
@@ -140,22 +140,25 @@ test('이모지 반응: 남의 차례에도 보내지고 모두에게 전달, 1.
   assert.equal(h.game.turn, 0);  // 차례는 그대로
 });
 
-test('게임 중 들어온 사람은 구경꾼, 다음 판부터 자리를 받고 승수가 이어진다', () => {
+test('게임 중엔 새 사람은 못 들어오고, 같은 닉네임이면 옛 연결이 살아 있어도 원래 자리로 들어온다', () => {
   const { h, sent } = mkHost();
-  h.addHuman('A', 'ta'); h.addCpu('hard'); h.start(seeded);
-  assert.equal(h.seats[1].name, '컴퓨터 1 (어려움)'); assert.equal(h.game.players[1].level, 'hard');
-  assert.equal(h.addHuman('C', 'tc'), -2);
-  assert.equal(h.watchers.length, 1);
-  const w = sent.filter(x => x.seat === 'tc' && x.msg.t === 'state').at(-1);
-  assert.ok(w && w.msg.view.watching === true && w.msg.view.rack.length === 0 && w.msg.view.players.length === 2);
-  assert.equal(h.applyAction(-1, { type: 'draw' }).ok, false);
-  // A 승리 처리 후 다음 판
+  h.addHuman('A', 'host'); h.addHuman('B', 'tb'); h.addCpu('hard'); h.start(seeded);
+  assert.equal(h.seats[2].name, '컴퓨터 1 (어려움)'); assert.equal(h.game.players[2].level, 'hard');
+  assert.equal(h.addHuman('C', 'tc'), IN_GAME);
+  assert.equal(h.addHuman('A', 'tx'), IN_GAME);   // 방장 자리는 닉네임으로 못 가져감
+  assert.equal(h.seats.length, 3);
+  const rack = h.game.players[1].rack.map(t => t.id);
+  assert.equal(h.addHuman('B', 'tb2'), 1);        // 다른 기기(새 토큰)
+  assert.equal(h.seats[1].token, 'tb2');
+  const v = sent.filter(x => x.seat === 1 && x.msg.t === 'state').at(-1).msg.view;
+  assert.deepEqual(v.rack.map(t => t.id), rack);
+  // 다음 판도 같은 사람들로 이어진다
   const g = h.game; g.players[0].rack = []; g.phase = 'over'; g.winner = 0; g.players[0].wins = 1;
   assert.ok(h.rematch(seeded));
-  assert.equal(h.seats.length, 3); assert.equal(h.seats[2].name, 'C'); assert.equal(h.watchers.length, 0);
-  assert.equal(h.game.players[0].wins, 1); assert.equal(h.game.players[2].rack.length, 14);
-  const vC = sent.filter(x => x.seat === 2 && x.msg.t === 'state').at(-1).msg.view;
-  assert.equal(vC.watching, false); assert.equal(vC.players[0].wins, 1);
+  assert.equal(h.seats.length, 3); assert.equal(h.game.players[0].wins, 1);
+  // 대기실에서도 같은 닉네임은 자리를 늘리지 않고 넘겨받는다
+  const l = mkHost().h; l.addHuman('A', 'host'); l.addHuman('B', 'tb');
+  assert.equal(l.addHuman('B', 'tb2'), 1); assert.equal(l.seats.length, 2);
 });
 
 test('처음 받는 타일 수를 정하면 그만큼 나눠 주고, 목록에 없는 값은 14장', () => {
