@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createGame, current, moveTiles, endTurn, drawTile, resetTurn, runCpuTurn, undoMove } from '../js/game.js';
+import { createGame, current, moveTiles, endTurn, drawTile, resetTurn, runCpuTurn, undoMove, useItem, checkTurn } from '../js/game.js';
 
 const seeded = (s => () => (s = (s * 16807) % 2147483647) / 2147483647)(42);
 
@@ -99,4 +99,107 @@ test('바닥 묶음 중간에서 떼면 남은 타일을 이어지는 숫자끼�
   g.table = [[r(7, 600), r(8, 601), { id: 602, color: null, num: 0, joker: true }, r(10, 603), r(11, 604)]];
   moveTiles(g, [601], { kind: 'new' }, { splitGaps: true });
   assert.equal(g.table.length, 2);
+});
+
+// ---------- 아이템·이벤트 ----------
+const T = (color, num, id) => ({ id, color, num, joker: false });
+const JK = id => ({ id, color: null, num: 0, joker: true });
+function itemGame(extra = {}) {
+  const g = createGame([{ name: 'A' }, { name: 'B' }], Math.random, { items: true, ...extra });
+  g.players[0].rack = [T('red', 1, 1001), T('red', 2, 1002), T('blue', 9, 1003)];
+  g.players[1].rack = [T('black', 5, 2001), JK(2002)];
+  g.snapshot.rack = g.players[0].rack.slice();
+  return g;
+}
+
+test('아이템 모드: 사람은 아이템 2개로 시작, 컴퓨터는 없음', () => {
+  const g = createGame([{ name: 'A' }, { name: 'C', type: 'cpu' }], Math.random, { items: true });
+  assert.equal(g.players[0].items.length, 2); assert.equal(g.players[1].items.length, 0);
+  const off = createGame([{ name: 'A' }, { name: 'B' }], Math.random);
+  assert.equal(off.players[0].items.length, 0);
+  assert.equal(useItem(off, 0, 'peek').ok, false);
+});
+
+test('엿보기: 상대 타일을 쓴 사람만 받고, 한 차례 하나만', () => {
+  const g = itemGame(); g.players[0].items = ['peek', 'peek'];
+  assert.ok(useItem(g, 0, 'peek').ok);
+  assert.deepEqual(g.peek.tiles.map(t => t.id), [2001, 2002]);
+  assert.equal(useItem(g, 0, 'peek').ok, false);   // 같은 차례 두 번째
+  assert.equal(useItem(g, 1, 'peek').ok, false);   // 남의 차례
+  assert.deepEqual(g.players[0].items, ['peek']);
+});
+
+test('맞바꾸기: 내가 고른 1장 ↔ 상대 무작위 1장, 개수 유지·차례 검증 기준도 바뀜', () => {
+  const g = itemGame(); g.players[0].items = ['swap'];
+  assert.equal(useItem(g, 0, 'swap', {}).ok, false);   // 줄 타일 안 고름
+  assert.ok(useItem(g, 0, 'swap', { give: 1003 }, () => 0).ok);   // 상대 첫 장(검정 5)을 받음
+  assert.deepEqual(g.players[0].rack.map(t => t.id).sort(), [1001, 1002, 2001]);
+  assert.deepEqual(g.players[1].rack.map(t => t.id).sort(), [1003, 2002]);
+  assert.deepEqual(g.snapshot.rack.map(t => t.id).sort(), [1001, 1002, 2001]);
+  assert.ok(g.itemEvent.notes[1].includes('검정 5'));
+  assert.equal(g.history.length, 0);
+});
+
+test('조커 뺏기: 있으면 가져오고, 없으면 쓴 사람이 2장 먹는다', () => {
+  const g = itemGame(); g.players[0].items = ['joker'];
+  assert.ok(useItem(g, 0, 'joker').ok);
+  assert.ok(g.players[0].rack.some(t => t.joker)); assert.ok(!g.players[1].rack.some(t => t.joker));
+  const g2 = itemGame(); g2.players[0].items = ['joker']; g2.players[1].rack = [T('black', 5, 2001)];
+  const pool = g2.pool.length;
+  assert.ok(useItem(g2, 0, 'joker').ok);
+  assert.equal(g2.players[0].rack.length, 5); assert.equal(g2.pool.length, pool - 2);
+  assert.equal(g2.snapshot.rack.length, 5);
+});
+
+test('숫자·색 바꾸기: 더미에 있으면 맞바꾸고, 없으면 이번 차례 기회만 쓰고 아이템은 남는다', () => {
+  const g = itemGame(); g.players[0].items = ['change'];
+  g.pool = [T('orange', 13, 3001), T('blue', 4, 3002)];
+  const r = useItem(g, 0, 'change', { give: 1003, color: 'red', num: 7 });
+  assert.equal(r.ok, false); assert.ok(g.itemUsed); assert.deepEqual(g.players[0].items, ['change']);
+  g.itemUsed = false;
+  assert.ok(useItem(g, 0, 'change', { give: 1003, color: 'orange', num: 13 }).ok);
+  assert.ok(g.players[0].rack.some(t => t.id === 3001)); assert.ok(g.pool.some(t => t.id === 1003));
+  assert.equal(g.pool.length, 2); assert.deepEqual(g.players[0].items, []);
+});
+
+test('이벤트 룰렛: 3바퀴마다 한 바퀴 동안만, 뽑기 2배·자유 바퀴·얼음 바퀴 적용', () => {
+  const g = createGame([{ name: 'A' }, { name: 'B' }], Math.random, { events: true, eventKinds: ['draw2'] });
+  for (let i = 0; i < 5; i++) drawTile(g);
+  assert.equal(g.event, null);
+  drawTile(g);   // 6번째 차례가 끝나면(2명 × 3바퀴) 이벤트 시작
+  assert.equal(g.event.kind, 'draw2');
+  const before = current(g).rack.length; drawTile(g);
+  assert.equal(g.players[0].rack.length, before + 2);
+  drawTile(g);   // 한 바퀴 끝 → 다음 advance에서 사라짐
+  assert.equal(g.event, null);
+
+  const f = createGame([{ name: 'A' }, { name: 'B' }], Math.random);
+  const p = current(f); p.rack = [T('red', 1, 1), T('red', 2, 2), T('red', 3, 3), T('blue', 9, 4)]; f.snapshot.rack = p.rack.slice();
+  moveTiles(f, [1, 2, 3], { kind: 'new' });
+  assert.equal(checkTurn(f).ok, false);            // 6점이라 평소엔 안 됨
+  f.event = { id: 1, kind: 'free', from: 0, until: 2, notes: {} };
+  assert.equal(checkTurn(f).ok, true);
+  assert.ok(endTurn(f).ok); assert.ok(f.players[0].hasMelded);
+
+  const ice = createGame([{ name: 'A' }, { name: 'B' }], Math.random);
+  const q = current(ice); q.hasMelded = true;
+  ice.table = [[T('red', 5, 11), T('red', 6, 12), T('red', 7, 13), T('red', 8, 14)]];
+  q.rack = [T('blue', 8, 21), T('black', 8, 22), T('red', 9, 23)];
+  ice.snapshot = { table: ice.table.map(s => s.slice()), rack: q.rack.slice() };
+  moveTiles(ice, [14, 21, 22], { kind: 'new' });   // 바닥의 빨강 8을 떼어 8 세 장 묶음
+  assert.equal(checkTurn(ice).ok, true);           // 평소엔 됨
+  ice.event = { id: 1, kind: 'ice', from: 0, until: 2, notes: {} };
+  assert.equal(checkTurn(ice).ok, false);          // 얼음 바퀴엔 바닥 묶음을 다시 짤 수 없음
+  resetTurn(ice); moveTiles(ice, [23], { kind: 'set', index: 0 });
+  assert.equal(checkTurn(ice).ok, true);           // 붙이기는 됨
+});
+
+test('이벤트: 한 장씩 넘기기는 개수를 유지하며 다음 사람에게 넘긴다', () => {
+  const g = createGame([{ name: 'A' }, { name: 'B' }, { name: 'C' }], Math.random, { events: true, eventKinds: ['pass1'] });
+  const total = () => g.players.map(p => p.rack.length);
+  const before = total();
+  for (let i = 0; i < 9; i++) drawTile(g);
+  assert.equal(g.event.kind, 'pass1');
+  assert.deepEqual(total().map((n, i) => n - before[i]), [3, 3, 3]);   // 각자 3번 뽑음, 넘기기로 수는 그대로
+  assert.ok(g.event.notes[0] && g.event.notes[2]);
 });

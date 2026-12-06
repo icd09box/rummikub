@@ -1,4 +1,4 @@
-import { createGame, current, moveTiles, endTurn, drawTile, resetTurn, undoMove, MIN_PLAYERS, MAX_PLAYERS, runCpuTurn, maxHandSize } from './game.js';
+import { createGame, current, moveTiles, endTurn, drawTile, resetTurn, undoMove, MIN_PLAYERS, MAX_PLAYERS, runCpuTurn, maxHandSize, ITEMS, EVENTS } from './game.js';
 import { analyzeSet, COLORS, canExtend, offendingTiles } from './rules.js';
 import { EMOJIS } from './host.js';
 import { buildView } from './view.js';
@@ -208,8 +208,9 @@ function renderLobby(lobby) {
   $('lobbyWatchers').textContent = ws.length ? `구경 중(다음 판부터 참가): ${ws.join(', ')}` : '';
   $('turnLimit').value = String(lobby.turnLimit);
   $('handSize').value = String(lobby.handSize || 14);
+  $('itemsMode').value = lobby.items ? '1' : '0'; $('eventsMode').value = lobby.events ? '1' : '0';
   const hand = lobby.handSize || 14, cap = maxHandSize(Math.max(2, lobby.players.length));
-  $('turnLimitView').textContent = `${lobby.turnLimit ? `턴 제한 ${lobby.turnLimit}초` : '턴 제한 없음'} · 처음 타일 ${hand}장${hand > cap ? ` (${lobby.players.length}명이라 ${cap}장씩)` : ''}`;
+  $('turnLimitView').textContent = `${lobby.turnLimit ? `턴 제한 ${lobby.turnLimit}초` : '턴 제한 없음'} · 처음 타일 ${hand}장${hand > cap ? ` (${lobby.players.length}명이라 ${cap}장씩)` : ''}${lobby.items ? ' · 아이템 켬' : ''}${lobby.events ? ' · 이벤트 룰렛 켬' : ''}`;
   if (isHost) {
     const n = lobby.players.length;
     $('lobbyStart').disabled = n < 2;
@@ -220,6 +221,8 @@ function renderLobby(lobby) {
 $('addCpuBtn').addEventListener('click', () => session.addCpu($('cpuLevel').value));
 $('turnLimit').addEventListener('change', () => session.setTurnLimit(Number($('turnLimit').value)));
 $('handSize').addEventListener('change', () => session.setHandSize(Number($('handSize').value)));
+$('itemsMode').addEventListener('change', () => session.setItems($('itemsMode').value === '1'));
+$('eventsMode').addEventListener('change', () => session.setEvents($('eventsMode').value === '1'));
 $('lobbyStart').addEventListener('click', () => session.start(true));   // 먼저 할 사람은 무작위(룰렛으로 보여 줌)
 
 // ========== 로컬(핫시트) 흐름 ==========
@@ -269,12 +272,87 @@ function onView(v, cpuView = false) {
   // 온라인: 판이 막 시작했으면(아직 아무도 안 둠) 누가 먼저인지 룰렛으로
   const rk = (session ? session.code : 'local') + '-' + v.round;
   if (mode !== 'local' && v.phase === 'playing' && !v.lastTurn && rouletteShownFor !== rk) { rouletteShownFor = rk; showRoulette(v.players.map(p => p.name), v.turn); }
+  if (!cpuView) showFunEvents(v, rk);
+}
+// 아이템·이벤트 알림은 판마다 처음 받은 상태를 '이미 본 것'으로 두고(재접속 때 다시 안 뜨게) 그 뒤 새 번호만 띄운다
+let funSeen = { key: null, item: 0, peek: 0, event: 0 };
+function showFunEvents(v, rk) {
+  if (funSeen.key !== rk) {
+    const fresh = !v.lastTurn;   // 막 시작한 판이면 놓친 게 없다
+    funSeen = { key: rk, item: fresh ? 0 : (v.itemEvent ? v.itemEvent.id : 0), peek: fresh ? 0 : (v.peek ? v.peek.id : 0), event: fresh ? 0 : (v.event ? v.event.id : 0) };
+  }
+  if (v.event && v.event.id > funSeen.event) {
+    funSeen.event = v.event.id;
+    const kinds = v.eventKinds.length ? v.eventKinds : [v.event.kind];
+    const e = EVENTS[v.event.kind];
+    showRoulette(kinds.map(k => EVENTS[k].icon + ' ' + EVENTS[k].name), kinds.indexOf(v.event.kind), () => { if (v.event.note) showToast('🔁', v.event.note); }, {
+      title: '이벤트 룰렛!', result: `<b>${esc(e.icon + ' ' + e.name)}</b><br><small>${esc(e.desc)}</small>`, hold: 2200,
+    });
+  }
+  if (v.itemEvent && v.itemEvent.id > funSeen.item) {
+    funSeen.item = v.itemEvent.id;
+    showToast(v.itemEvent.text, v.itemEvent.note);
+  }
+  if (v.peek && v.peek.id > funSeen.peek) { funSeen.peek = v.peek.id; showPeek(v.peek); }
+}
+function showToast(head, body) {
+  const el = document.createElement('div'); el.className = 'reaction chat event';
+  el.innerHTML = `<b>${esc(head)}</b>${body ? `<span>${esc(body)}</span>` : ''}`;
+  $('reactions').appendChild(el);
+  setTimeout(() => el.remove(), 4000);
+}
+function showPeek(pk) {
+  const box = document.createElement('div'); box.className = 'modal peek';
+  box.innerHTML = `<div class="modal-box"><h3>👀 ${esc(pk.name)}의 타일 (${pk.tiles.length}장)</h3><div class="pick-tiles">${sortRack(pk.tiles).map(t => `<span class="tile ${t.joker ? 'joker' : t.color}">${t.joker ? '☺' : t.num}</span>`).join('')}</div><p class="muted small"><span class="left">5</span>초 뒤 닫혀요 (누르면 바로 닫힘)</p></div>`;
+  document.body.appendChild(box);
+  let n = 5;
+  const iv = setInterval(() => { n--; const l = box.querySelector('.left'); if (l) l.textContent = n; if (n <= 0) close(); }, 1000);
+  const close = () => { clearInterval(iv); box.remove(); };
+  box.addEventListener('click', close);
+}
+/** 고르기 창(누구에게 쓸지, 어떤 타일로 바꿀지) */
+function showChooser(title, html, onPick) {
+  const box = document.createElement('div'); box.className = 'modal chooser';
+  box.innerHTML = `<div class="modal-box"><h3>${esc(title)}</h3>${html}<button class="ghost-btn" data-cancel>취소</button></div>`;
+  document.body.appendChild(box);
+  box.addEventListener('click', e => {
+    if (e.target === box || e.target.closest('[data-cancel]')) return box.remove();
+    const b = e.target.closest('[data-pick]'); if (!b) return;
+    box.remove(); onPick(b.dataset.pick);
+  });
+}
+function renderItems(v, myTurn) {
+  const bar = $('itemBar');
+  bar.classList.toggle('hidden', !v.itemsOn || v.watching);
+  if (!v.itemsOn) { bar.innerHTML = ''; return; }
+  bar.innerHTML = v.items.length
+    ? v.items.map((k, i) => `<button class="mini item" data-item="${k}" data-i="${i}" title="${esc(ITEMS[k].desc)}" ${myTurn && !v.itemUsed ? '' : 'disabled'}>${ITEMS[k].icon}<span class="nm"> ${ITEMS[k].name}</span></button>`).join('')
+    : '<span class="muted small">아이템 없음</span>';
+  bar.querySelectorAll('[data-item]').forEach(b => b.addEventListener('click', () => useItemClick(b.dataset.item)));
+}
+function useItemClick(key) {
+  const v = view;
+  if (!v || v.seat !== v.turn) return flash('아이템은 내 차례에만 쓸 수 있어요.');
+  if (v.itemUsed) return flash('아이템은 한 차례에 하나만 쓸 수 있어요.');
+  const rackIds = new Set(v.rack.map(t => t.id));
+  const mine = [...selected].filter(id => rackIds.has(id));
+  const send = extra => { selected.clear(); dispatch({ type: 'item', item: key, ...extra }); };
+  const others = v.players.map((p, i) => i).filter(i => i !== v.seat);
+  const withTarget = extra => others.length === 1 ? send({ ...extra, target: others[0] })
+    : showChooser(`${ITEMS[key].icon} 누구에게 쓸까요?`, `<div class="choices">${others.map(i => `<button data-pick="${i}">${esc(v.players[i].name)} <small>${v.players[i].count}장</small></button>`).join('')}</div>`, t => send({ ...extra, target: Number(t) }));
+  if (key === 'peek' || key === 'joker') return withTarget({});
+  if (mine.length !== 1) return flash(key === 'swap' ? '🔄 줄 타일 1장을 먼저 눌러 고른 뒤 다시 누르세요.' : '🎨 바꿀 내 타일 1장을 먼저 눌러 고른 뒤 다시 누르세요.');
+  if (key === 'swap') return withTarget({ give: mine[0] });
+  const give = v.rack.find(t => t.id === mine[0]);
+  if (give.joker) return flash('조커는 바꿀 수 없어요.');
+  const grid = COLORS.map(c => `<div class="pick-row">${Array.from({ length: 13 }, (_, i) => i + 1).map(n => `<button class="tile ${c}${c === give.color && n === give.num ? ' same' : ''}" data-pick="${c}-${n}">${n}</button>`).join('')}</div>`).join('');
+  showChooser(`🎨 ${give.num} → 어떤 타일로 바꿀까요?`, `<div class="pick-grid">${grid}</div><p class="muted small">더미에 남아 있을 때만 바뀌어요.</p>`, val => { const [color, num] = val.split('-'); send({ give: give.id, color, num: Number(num) }); });
 }
 let rouletteShownFor = null;
 /** 이름들을 돌아가며 밝히다가 first에서 멈춘다. 끝나면(또는 누르면) done */
-function showRoulette(names, first, done = () => {}) {
+function showRoulette(names, first, done = () => {}, opts = {}) {
   const box = document.createElement('div'); box.className = 'modal roulette';
-  box.innerHTML = `<div class="modal-box"><h3>누가 먼저 할까요?</h3><div class="picks">${names.map(n => `<span class="pick">${esc(n)}</span>`).join('')}</div><p class="result">&nbsp;</p></div>`;
+  box.innerHTML = `<div class="modal-box"><h3>${esc(opts.title || '누가 먼저 할까요?')}</h3><div class="picks">${names.map(n => `<span class="pick">${esc(n)}</span>`).join('')}</div><p class="result">&nbsp;</p></div>`;
   document.body.appendChild(box);
   const picks = [...box.querySelectorAll('.pick')];
   const steps = names.length * 3 + first + 1;   // 세 바퀴 돌고 first에서 멈춤
@@ -285,9 +363,9 @@ function showRoulette(names, first, done = () => {}) {
     if (closed) return;
     picks.forEach((p, k) => p.classList.toggle('on', k === i % names.length));
     if (++i < steps) return setTimeout(tick, 60 + 240 * (i / steps) ** 3);   // 끝으로 갈수록 느려짐
-    box.querySelector('.result').innerHTML = `<b>${esc(names[first])}</b>부터 시작!`;
+    box.querySelector('.result').innerHTML = opts.result || `<b>${esc(names[first])}</b>부터 시작!`;
     try { navigator.vibrate && navigator.vibrate(60); } catch {}
-    setTimeout(close, 1100);
+    setTimeout(close, opts.hold || 1100);
   };
   tick();
 }
@@ -629,7 +707,7 @@ function render(cpuView = false) {
   $('players').innerHTML = v.players.map((x, i) => `
     <div class="p ${i === v.turn ? 'active' : ''} ${x.count === 1 && v.phase === 'playing' ? 'last-one' : ''}">
       <span>${esc(x.name)}${x.type === 'cpu' && !/컴퓨터/.test(x.name) ? ' <small>컴퓨터</small>' : ''}${i === v.seat ? ' <small>(나)</small>' : ''}${x.wins ? ` <span class="wins">🏆${x.wins}</span>` : ''}${x.connected ? '' : ' <small>끊김</small>'}</span>
-      <span class="meta">${x.count}장${x.hasMelded ? '' : ' · 30점 전'}</span>
+      <span class="meta">${x.count}장${x.hasMelded ? '' : ' · 30점 전'}${v.itemsOn ? ` · 🎒${x.itemCount || 0}` : ''}</span>
     </div>`).join('');
   $('poolCount').textContent = v.pool;
   // 마지막 한 장 경고(사람마다 한 번)
@@ -647,6 +725,8 @@ function render(cpuView = false) {
   else if (v.watching) $('status').textContent = '구경 중';
   else if (myTurn) $('status').textContent = '내 차례';
   else { const cur = v.players[v.turn]; $('status').textContent = cur && cur.type === 'cpu' ? `${cur.name.replace(/ \(어려움\)$/, '')} 생각 중…` : `${v.currentName} 차례`; }   // 좁은 상단바에 맞게 짧게
+  if (v.event && !cpuView) { const e = EVENTS[v.event.kind]; $('status').textContent += ` · ${e.icon}${e.name}`; $('status').title = e.desc; } else $('status').title = '';
+  renderItems(v, myTurn && !cpuView);
 
   renderSelectionBar(myTurn);
   const hint = $('hint');

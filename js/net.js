@@ -136,6 +136,8 @@ export class HostSession {
   removeSeat(i) { const s = this.host.seats[i]; const c = s && this.conns.get(s.token); if (c) c.close(); this.host.removeSeat(i); }
   setTurnLimit(s) { this.host.setTurnLimit(s); }
   setHandSize(n) { this.host.setHandSize(n); }
+  setItems(on) { this.host.setItems(on); }
+  setEvents(on) { this.host.setEvents(on); }
   start(randomFirst = false) { return this.host.start(undefined, randomFirst); }
   rematch(randomFirst = false) { return this.host.rematch(undefined, randomFirst); }
   dispatch(action) { this.touch(); const r = this.host.applyAction(this.mySeat, action); if (!r.ok) this.onError(r.error); return r; }

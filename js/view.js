@@ -23,13 +23,21 @@ export function buildView(g, seat, extra = {}) {
     check: changed && g.phase === 'playing' ? checkTurn(g) : null,
     players: g.players.map(p => ({
       name: p.name, type: p.type, count: p.rack.length, hasMelded: p.hasMelded,
-      connected: p.connected !== false, score: p.score, total: p.total || 0, wins: p.wins || 0, level: p.level,
+      connected: p.connected !== false, score: p.score, total: p.total || 0, wins: p.wins || 0, level: p.level, itemCount: (p.items || []).length,
       rack: g.phase === 'over' ? p.rack : undefined,
     })),
     log: g.log.slice(-30),
     lastTurn: g.lastTurn || null,
     reaction: g.reaction || null,
     currentName: current(g).name,
+    itemsOn: !!g.itemsOn,
+    items: me ? (me.items || []) : [],
+    itemUsed: !!g.itemUsed,
+    itemEvent: g.itemEvent ? { id: g.itemEvent.id, seat: g.itemEvent.seat, text: g.itemEvent.text, note: g.itemEvent.notes[seat] || null } : null,
+    peek: g.peek && g.peek.seat === seat ? g.peek : null,   // 엿본 내용은 쓴 사람에게만
+    eventsOn: !!g.eventsOn,
+    eventKinds: g.eventsOn ? g.eventKinds : [],
+    event: g.event ? { id: g.event.id, kind: g.event.kind, from: g.event.from, until: g.event.until, note: (g.event.notes || {})[seat] || null } : null,
     ...extra,
   };
 }

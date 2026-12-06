@@ -1,5 +1,5 @@
 // 게임 상태 머신. DOM 몰라도 되는 순수 로직.
-import { createTiles, shuffle, validateTurn, rackPenalty, HAND_SIZE } from './rules.js';
+import { createTiles, shuffle, validateTurn, rackPenalty, HAND_SIZE, COLORS } from './rules.js';
 import { planCpuTurn } from './cpu.js';
 
 export const MIN_PLAYERS = 2;
@@ -8,6 +8,34 @@ const TOTAL_TILES = 106;
 const MIN_POOL = 10;   // 나눠 주고도 뽑을 타일은 남게
 /** 인원수에 맞춰 실제로 나눠 줄 수 있는 최대 장수(4명 24장, 3명 32장, 2명 48장) */
 export function maxHandSize(players) { return Math.floor((TOTAL_TILES - MIN_POOL) / players); }
+
+// ---------- 아이템·이벤트(방장이 켜는 재미 모드) ----------
+export const ITEMS = {
+  peek: { icon: '👀', name: '엿보기', desc: '상대 타일을 5초 동안 봐요' },
+  swap: { icon: '🔄', name: '맞바꾸기', desc: '내 타일 1장을 주고 상대 타일 1장(무작위)을 받아요' },
+  joker: { icon: '🃏', name: '조커 뺏기', desc: '상대 조커를 가져와요. 없으면 내가 2장 먹어요' },
+  change: { icon: '🎨', name: '숫자·색 바꾸기', desc: '내 타일 1장을 원하는 타일로 바꿔요(더미에 남아 있을 때만)' },
+};
+export const MAX_ITEMS = 3;
+const ITEM_KEYS = Object.keys(ITEMS);
+const randItem = rng => ITEM_KEYS[Math.floor(rng() * ITEM_KEYS.length)];
+
+export const EVENTS = {
+  draw1: { icon: '🃏', name: '다 같이 1장', desc: '모두 한 장씩 뽑았어요' },
+  free: { icon: '🔓', name: '자유 바퀴', desc: '이번 바퀴엔 30점 조건 없이 내고 바닥도 고칠 수 있어요' },
+  draw2: { icon: '💸', name: '뽑기 2배', desc: '이번 바퀴에 못 내서 뽑으면 2장이에요' },
+  pass1: { icon: '🔁', name: '한 장씩 넘기기', desc: '모두 무작위 한 장을 다음 사람에게 넘겼어요' },
+  ice: { icon: '🧊', name: '얼음 바퀴', desc: '이번 바퀴엔 바닥 묶음을 다시 짤 수 없어요(새로 내기·붙이기만)' },
+  lightning: { icon: '⚡', name: '번개 바퀴', desc: '이번 바퀴는 한 차례 30초예요' },
+  gift: { icon: '🎁', name: '아이템 선물', desc: '모두 아이템을 하나씩 받았어요' },
+  peace: { icon: '😇', name: '평화', desc: '아무 일도 없어요' },
+};
+export const EVENT_EVERY = 3;   // 몇 바퀴마다 이벤트 룰렛
+/** 이번 판에 나올 수 있는 이벤트(아이템이 꺼져 있으면 선물 빼기, 제한시간 없는 같은 기기 모드면 번개 빼기) */
+export function eventKinds({ items = false, timer = true } = {}) {
+  return Object.keys(EVENTS).filter(k => (k !== 'gift' || items) && (k !== 'lightning' || timer));
+}
+const eventIs = (g, kind) => !!(g.event && g.event.kind === kind);
 
 export function createGame(playerDefs, rng = Math.random, opts = {}) {
   if (playerDefs.length < MIN_PLAYERS || playerDefs.length > MAX_PLAYERS) {
@@ -20,6 +48,7 @@ export function createGame(playerDefs, rng = Math.random, opts = {}) {
     type: d.type === 'cpu' ? 'cpu' : 'human',
     level: d.level === 'hard' ? 'hard' : 'normal',   // 컴퓨터 난이도
     wins: d.wins || 0,                                // 누적 승수
+    items: opts.items && d.type !== 'cpu' ? [randItem(rng), randItem(rng)] : [],   // 컴퓨터는 아이템을 안 쓴다
     rack: pool.splice(0, Math.min(opts.handSize || HAND_SIZE, maxHandSize(playerDefs.length))),
     hasMelded: false,
     score: 0,
@@ -34,6 +63,11 @@ export function createGame(playerDefs, rng = Math.random, opts = {}) {
     history: [],
     round: opts.round || 1,
     turnNo: 0,
+    itemsOn: !!opts.items,
+    eventsOn: !!opts.events,
+    eventKinds: opts.eventKinds || eventKinds({ items: !!opts.items }),
+    event: null,     // { id, kind, from, until, notes }
+    seq: 0,          // 아이템·이벤트 알림 번호
   };
   beginTurn(g);
   return g;
@@ -45,6 +79,7 @@ function beginTurn(g) {
   const p = current(g);
   g.snapshot = { table: g.table.map(s => s.slice()), rack: p.rack.slice() };
   g.history = [];
+  g.itemUsed = false;
 }
 
 /** 턴 시작 상태로 되돌리기 */
@@ -98,10 +133,16 @@ export function moveTiles(g, tileIds, to, opts = {}) {
 /** 현재 턴 검증 결과 (끝내기 전 미리보기용) */
 export function checkTurn(g) {
   const p = current(g);
-  return validateTurn({
+  const r = validateTurn({
     tableBefore: g.snapshot.table, tableAfter: g.table,
-    rackBefore: g.snapshot.rack, rackAfter: p.rack, hasMelded: p.hasMelded,
+    rackBefore: g.snapshot.rack, rackAfter: p.rack, hasMelded: p.hasMelded || eventIs(g, 'free'),
   });
+  if (r.ok && eventIs(g, 'ice')) {
+    const rackIds = new Set(p.rack.map(t => t.id));
+    const placedIds = new Set(g.snapshot.rack.filter(t => !rackIds.has(t.id)).map(t => t.id));
+    if (rearrangedSetKeys(g.snapshot.table, g.table, placedIds).length) return { ok: false, reason: '🧊 얼음 바퀴: 이번 바퀴엔 바닥 묶음을 다시 짤 수 없어요. 새로 내거나 붙이기만 돼요.', placed: r.placed };
+  }
+  return r;
 }
 
 /** 턴 종료 시도. 반환 { ok, reason } */
@@ -114,7 +155,8 @@ export function endTurn(g) {
   const names = placed.map(tileLabel).join(', ');
   const changedSets = rearrangedSetKeys(g.snapshot.table, g.table, placedIds);
   g.lastTurn = { seat: p.id, name: p.name, placed, meldValue: p.hasMelded ? null : r.meldValue, rearranged: changedSets.length > 0, changedSets, turnNo: ++g.turnNo };
-  if (!p.hasMelded) { p.hasMelded = true; g.log.push(`${p.name} 처음 30점 내기 성공 (${r.meldValue}점): ${names}`); }
+  if (!p.hasMelded && r.meldValue == null) { p.hasMelded = true; g.log.push(`${p.name} 자유 바퀴에 처음 냄: ${names}`); }
+  else if (!p.hasMelded) { p.hasMelded = true; g.log.push(`${p.name} 처음 30점 내기 성공 (${r.meldValue}점): ${names}`); }
   else g.log.push(`${p.name} 냄: ${names}`);
   if (p.rack.length === 0) return finish(g, p);
   advance(g);
@@ -126,7 +168,8 @@ export function drawTile(g) {
   const p = current(g);
   resetTurn(g);
   g.lastTurn = { seat: p.id, name: p.name, placed: [], drew: g.pool.length > 0, turnNo: ++g.turnNo };
-  if (g.pool.length > 0) { p.rack.push(g.pool.shift()); g.log.push(`${p.name} 한 장 뽑음`); }
+  const n = Math.min(eventIs(g, 'draw2') ? 2 : 1, g.pool.length);
+  if (n > 0) { p.rack.push(...g.pool.splice(0, n)); g.log.push(`${p.name} ${n}장 뽑음`); }
   else g.log.push(`${p.name} 넘김 (남은 타일 없음)`);
   if (g.pool.length === 0 && g.players.every(x => x._passedEmpty)) return finishByPenalty(g);
   if (g.pool.length === 0) p._passedEmpty = true;
@@ -144,7 +187,90 @@ function rearrangedSetKeys(before, after, placedIds) {
 }
 function advance(g) {
   g.turn = (g.turn + 1) % g.players.length;
+  if (g.eventsOn) rollEvent(g);
   beginTurn(g);
+}
+
+/** EVENT_EVERY 바퀴마다 이번 한 바퀴의 이벤트를 정한다(바퀴가 끝나면 사라짐) */
+function rollEvent(g, rng = Math.random) {
+  const n = g.players.length;
+  if (g.event && g.turnNo >= g.event.until) g.event = null;
+  if (g.turnNo === 0 || g.turnNo % (EVENT_EVERY * n) !== 0 || !g.eventKinds.length) return;
+  const kind = g.eventKinds[Math.floor(rng() * g.eventKinds.length)];
+  g.event = { id: ++g.seq, kind, from: g.turnNo, until: g.turnNo + n, notes: {} };
+  if (kind === 'draw1') g.players.forEach(pl => { if (g.pool.length) pl.rack.push(g.pool.shift()); });
+  if (kind === 'gift') g.players.forEach(pl => { if (pl.type !== 'cpu' && pl.items.length < MAX_ITEMS) pl.items.push(randItem(rng)); });
+  if (kind === 'pass1') {
+    const picks = g.players.map(pl => pl.rack[Math.floor(rng() * pl.rack.length)]);
+    g.players.forEach((pl, i) => { pl.rack = pl.rack.filter(t => t !== picks[i]); });
+    g.players.forEach((pl, i) => {
+      const from = (i - 1 + n) % n, got = picks[from];
+      pl.rack.push(got);
+      g.event.notes[i] = `${tileLabel(picks[i])}을(를) 넘기고 ${tileLabel(got)}을(를) 받았어요.`;
+    });
+  }
+  const e = EVENTS[kind];
+  g.log.push(`이벤트 ${e.icon} ${e.name}: ${e.desc}`);
+}
+
+// 지금 차례인 사람의 손이 바뀌면 차례 시작 기록도 같이 고쳐야 검증·처음대로가 맞는다
+function rackOut(g, pl, tile) { pl.rack = pl.rack.filter(t => t.id !== tile.id); if (pl === current(g)) g.snapshot.rack = g.snapshot.rack.filter(t => t.id !== tile.id); }
+function rackIn(g, pl, tile) { pl.rack.push(tile); if (pl === current(g)) g.snapshot.rack.push(tile); }
+
+/** 아이템 사용. params: { target(자리), give(내 타일 id), color, num } */
+export function useItem(g, seat, key, params = {}, rng = Math.random) {
+  const p = g.players[seat];
+  if (!g.itemsOn || g.phase !== 'playing' || !p) return { ok: false, error: '아이템을 쓸 수 없어요.' };
+  if (g.turn !== seat) return { ok: false, error: '아이템은 내 차례에만 쓸 수 있어요.' };
+  if (g.itemUsed) return { ok: false, error: '아이템은 한 차례에 하나만 쓸 수 있어요.' };
+  const idx = p.items.indexOf(key);
+  if (idx < 0) return { ok: false, error: '그 아이템이 없어요.' };
+  const it = ITEMS[key];
+  const others = g.players.filter(x => x !== p);
+  const target = params.target != null ? g.players[params.target] : others.length === 1 ? others[0] : null;
+  if (key !== 'change' && (!target || target === p)) return { ok: false, error: '누구에게 쓸지 골라 주세요.' };
+  const give = params.give != null ? p.rack.find(t => t.id === params.give) : null;
+  const notes = {};
+  let text;
+  if (key === 'peek') {
+    g.peek = { id: ++g.seq, seat, name: target.name, tiles: target.rack.map(t => ({ ...t })) };
+    text = `${p.name}: ${it.icon} ${target.name} 타일 엿보기`;
+  } else if (key === 'swap') {
+    if (!give) return { ok: false, error: '줄 타일 1장을 먼저 골라 주세요.' };
+    if (!target.rack.length) return { ok: false, error: '상대에게 타일이 없어요.' };
+    const got = target.rack[Math.floor(rng() * target.rack.length)];
+    rackOut(g, p, give); rackIn(g, target, give); rackOut(g, target, got); rackIn(g, p, got);
+    notes[seat] = `${tileLabel(give)}을(를) 주고 ${tileLabel(got)}을(를) 받았어요.`;
+    notes[target.id] = `${tileLabel(got)}을(를) 주고 ${tileLabel(give)}을(를) 받았어요.`;
+    text = `${p.name}: ${it.icon} ${target.name}와 1장 맞바꾸기`;
+  } else if (key === 'joker') {
+    const jk = target.rack.find(t => t.joker);
+    if (jk) { rackOut(g, target, jk); rackIn(g, p, jk); notes[target.id] = '조커를 뺏겼어요.'; text = `${p.name}: ${it.icon} ${target.name}의 조커를 뺏었어요!`; }
+    else {
+      const n = Math.min(2, g.pool.length);
+      for (let i = 0; i < n; i++) rackIn(g, p, g.pool.shift());
+      text = `${p.name}: ${it.icon} 조커 뺏기 실패, ${target.name}에게 조커가 없어 ${n}장 먹음`;
+    }
+  } else if (key === 'change') {
+    if (!give || give.joker) return { ok: false, error: '바꿀 내 타일 1장을 먼저 골라 주세요(조커 제외).' };
+    const num = Number(params.num);
+    if (!COLORS.includes(params.color) || !(num >= 1 && num <= 13)) return { ok: false, error: '바꿀 숫자·색을 골라 주세요.' };
+    if (give.color === params.color && give.num === num) return { ok: false, error: '지금 타일과 같아요.' };
+    // 개수가 안 틀어지게 더미에 남은 같은 타일과 맞바꾼다. 없으면 이번 차례 사용 기회만 쓰고 아이템은 남긴다(여러 번 찔러 보며 상대 손 알아내기 방지)
+    const pi = g.pool.findIndex(t => !t.joker && t.color === params.color && t.num === num);
+    if (pi < 0) { g.itemUsed = true; return { ok: false, error: `${tileLabel({ color: params.color, num })}은(는) 더미에 없어요. 아이템은 남겨 둘 테니 다음 차례에 다시 써 보세요.` }; }
+    const [want] = g.pool.splice(pi, 1);
+    g.pool.splice(Math.floor(rng() * (g.pool.length + 1)), 0, give);
+    rackOut(g, p, give); rackIn(g, p, want);
+    notes[seat] = `${tileLabel(give)} → ${tileLabel(want)}로 바꿨어요.`;
+    text = `${p.name}: ${it.icon} 타일 1장 바꾸기`;
+  } else return { ok: false, error: '알 수 없는 아이템' };
+  p.items.splice(idx, 1);
+  g.itemUsed = true;
+  g.history = [];   // 손이 바뀌어서 한 수 취소로 아이템 전 상태로 돌아가면 타일이 복제된다
+  g.itemEvent = { id: ++g.seq, seat, text, notes };
+  g.log.push(text);
+  return { ok: true };
 }
 
 function finish(g, winner) {
