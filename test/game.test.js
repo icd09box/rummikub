@@ -208,6 +208,16 @@ test('이벤트 간격: 정한 바퀴마다 돌고, 남은 바퀴·남은 차례
   drawTile(g); assert.equal(g.event, null); assert.equal(lapsToEvent(g), 4);
 });
 
+test('아이템: 시작 2개와 선물로 받는 아이템은 서로 겹치지 않는다', () => {
+  for (let i = 0; i < 200; i++) {
+    const g = createGame([{ name: 'A' }, { name: 'B' }], Math.random, { items: true, events: true, eventEvery: 3, eventKinds: ['gift'] });
+    for (const p of g.players) assert.equal(new Set(p.items).size, 2, p.items.join(','));
+    for (let k = 0; k < 6; k++) drawTile(g);
+    assert.equal(g.event.kind, 'gift');
+    for (const p of g.players) { assert.equal(p.items.length, 3); assert.equal(new Set(p.items).size, 3, p.items.join(',')); }
+  }
+});
+
 test('이벤트: 한 장씩 넘기기는 개수를 유지하며 다음 사람에게 넘긴다', () => {
   const g = createGame([{ name: 'A' }, { name: 'B' }, { name: 'C' }], Math.random, { events: true, eventEvery: 3, eventKinds: ['pass1'] });
   const total = () => g.players.map(p => p.rack.length);

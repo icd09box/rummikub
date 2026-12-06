@@ -18,7 +18,9 @@ export const ITEMS = {
 };
 export const MAX_ITEMS = 3;
 const ITEM_KEYS = Object.keys(ITEMS);
-const randItem = rng => ITEM_KEYS[Math.floor(rng() * ITEM_KEYS.length)];
+/** 이미 가진 것과 겹치지 않는 아이템 하나(MAX_ITEMS < 종류 수라 늘 남는다) */
+const randItem = (rng, have = []) => { const left = ITEM_KEYS.filter(k => !have.includes(k)); return left[Math.floor(rng() * left.length)]; };
+const startItems = rng => { const a = randItem(rng); return [a, randItem(rng, [a])]; };
 
 export const EVENTS = {
   draw1: { icon: '🃏', name: '다 같이 1장', desc: '모두 한 장씩 뽑았어요' },
@@ -49,7 +51,7 @@ export function createGame(playerDefs, rng = Math.random, opts = {}) {
     type: d.type === 'cpu' ? 'cpu' : 'human',
     level: d.level === 'hard' ? 'hard' : 'normal',   // 컴퓨터 난이도
     wins: d.wins || 0,                                // 누적 승수
-    items: opts.items && d.type !== 'cpu' ? [randItem(rng), randItem(rng)] : [],   // 컴퓨터는 아이템을 안 쓴다
+    items: opts.items && d.type !== 'cpu' ? startItems(rng) : [],   // 컴퓨터는 아이템을 안 쓴다
     rack: pool.splice(0, Math.min(opts.handSize || HAND_SIZE, maxHandSize(playerDefs.length))),
     hasMelded: false,
     score: 0,
@@ -201,7 +203,7 @@ function rollEvent(g, rng = Math.random) {
   const kind = g.eventKinds[Math.floor(rng() * g.eventKinds.length)];
   g.event = { id: ++g.seq, kind, from: g.turnNo, until: g.turnNo + n, notes: {} };
   if (kind === 'draw1') g.players.forEach(pl => { if (g.pool.length) pl.rack.push(g.pool.shift()); });
-  if (kind === 'gift') g.players.forEach(pl => { if (pl.type !== 'cpu' && pl.items.length < MAX_ITEMS) pl.items.push(randItem(rng)); });
+  if (kind === 'gift') g.players.forEach(pl => { if (pl.type !== 'cpu' && pl.items.length < MAX_ITEMS) pl.items.push(randItem(rng, pl.items)); });
   if (kind === 'pass1') {
     const picks = g.players.map(pl => pl.rack[Math.floor(rng() * pl.rack.length)]);
     g.players.forEach((pl, i) => { pl.rack = pl.rack.filter(t => t !== picks[i]); });
