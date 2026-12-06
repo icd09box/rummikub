@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { GameHost, IN_GAME } from '../js/host.js';
+import { GameHost, IN_GAME, AWAY_WAIT_MS } from '../js/host.js';
 
 const seeded = (s => () => (s = (s * 16807) % 2147483647) / 2147483647)(7);
 function mkHost() {
@@ -159,6 +159,38 @@ test('게임 중엔 새 사람은 못 들어오고, 같은 닉네임이면 옛 �
   // 대기실에서도 같은 닉네임은 자리를 늘리지 않고 넘겨받는다
   const l = mkHost().h; l.addHuman('A', 'host'); l.addHuman('B', 'tb');
   assert.equal(l.addHuman('B', 'tb2'), 1); assert.equal(l.seats.length, 2);
+});
+
+test('끊긴 사람 차례는 2분 기다렸다가 대신 뽑고, 그 사이 돌아오면 그대로 이어 한다(제한시간이 있으면 그 타이머에 맡김)', () => {
+  const { h, timers } = mkHost();
+  h.addHuman('A', 'host'); h.addHuman('B', 'tb'); h.start(seeded);
+  h.applyAction(0, { type: 'draw' });   // B 차례
+  const n = h.game.players[1].rack.length;
+  const k = timers.length;
+  h.disconnect(1);
+  const away = timers.slice(k).filter(t => t.ms === AWAY_WAIT_MS);
+  assert.equal(away.length, 1);
+  assert.equal(h.addHuman('B', 'tb'), 1);   // 돌아옴
+  away[0].f();
+  assert.equal(h.game.turn, 1); assert.equal(h.game.players[1].rack.length, n);
+  h.disconnect(1);
+  timers.filter(t => t.ms === AWAY_WAIT_MS).at(-1).f();
+  assert.equal(h.game.turn, 0); assert.equal(h.game.players[1].rack.length, n + 1);
+
+  const { h: h2, timers: t2 } = mkHost();
+  h2.addHuman('A', 'host'); h2.addHuman('B', 'tb'); h2.setTurnLimit(30); h2.start(seeded);
+  h2.applyAction(0, { type: 'draw' }); h2.disconnect(1);
+  assert.equal(t2.filter(t => t.ms === AWAY_WAIT_MS).length, 0);
+  assert.ok(t2.some(t => t.ms === 30000));
+});
+
+test('제한시간: 30·60·120 말고도 10~600초를 직접 정할 수 있고, 범위 밖은 제한 없음', () => {
+  const { h, sent } = mkHost(); h.addHuman('A', 'host');
+  h.setTurnLimit(45); assert.equal(h.turnLimit, 45);
+  assert.equal(sent.filter(x => x.msg.t === 'lobby').at(-1).msg.turnLimit, 45);
+  h.setTurnLimit(30); assert.equal(h.turnLimit, 30);
+  h.setTurnLimit(5); assert.equal(h.turnLimit, 0);
+  h.setTurnLimit(9999); assert.equal(h.turnLimit, 0);
 });
 
 test('처음 받는 타일 수를 정하면 그만큼 나눠 주고, 목록에 없는 값은 14장', () => {

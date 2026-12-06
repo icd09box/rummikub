@@ -29,6 +29,8 @@ let pendingPlace = null;    // 바닥→내 타일로 가져올 때 놓을 자�
 let rackZoned = false;      // 내 타일 칸이 위(묶음)·아래 두 구역으로 나뉘어 있는지
 let lastTap = {};           // 두 번 클릭 판정용 { id, at }
 let countdownTimer = null;
+let countdownAt = null;           // 지금 세고 있는 마감 시각
+let viewDeadline = null;          // 받은 view 기준 마감 시각. 화면만 다시 그릴 땐 이 값을 써야 남은 시간이 처음으로 안 돌아간다
 let suggestIds = new Set();  // 추천으로 깜빡일 타일
 let lastMoved = new Set();   // 직전 조작으로 옮긴 타일 id (놓은 곳 강조용)
 let lastMovedAt = 0;
@@ -89,18 +91,18 @@ $('startBtn').addEventListener('click', () => {
 });
 
 function startHost(name, restore = null) {
-  mode = 'host'; selected.clear();
+  mode = 'host'; selected.clear(); customTurn = false;
   $('lobbyCode').textContent = '연결 중…'; $('qr').innerHTML = '';
   show('lobby');
   try {
     session = new HostSession({
-      name, restore,
+      name, restore, code: restore ? null : (loadRoomPref().host || {}).code,
       onIdle: () => {
         showNotice('30분 동안 아무 움직임이 없어요. 2분 뒤에 방을 닫아요.', '계속하기', () => session && session.touch());
         setTimeout(() => { if (session && Date.now() - session.lastActive >= 30 * 60 * 1000) { session.destroy(); session = null; view = null; hideNotice(); show('setup'); checkResume(); } }, 2 * 60 * 1000);
       },
       onReady: code => {
-        $('lobbyCode').textContent = code;
+        $('lobbyCode').textContent = code; saveRoomPref('host', code, name);
         const link = `${location.origin}${location.pathname}?room=${code}`;
         $('lobbyLink').textContent = link; renderQr(link);
       },
@@ -154,6 +156,7 @@ $('joinBtn').addEventListener('click', () => {
   if (!token) { token = makeToken(); try { sessionStorage.setItem('rummi-token-' + code, token); } catch {} }
   $('lobbyCode').textContent = code; $('lobbyLink').textContent = ''; $('qr').innerHTML = '';
   try { sessionStorage.setItem('rummi-last-join', JSON.stringify({ code, name })); } catch {}
+  saveRoomPref('join', code, name);
   $('lobbyStatus').textContent = '방에 들어가는 중…'; $('lobbyPlayers').innerHTML = ''; $('turnLimitView').textContent = '';
   show('lobby');
   session = new ClientSession({
@@ -164,7 +167,7 @@ $('joinBtn').addEventListener('click', () => {
     onState: onView,
     onChat,
     onError: msg => { $('lobbyStatus').textContent = msg; flash(msg); },
-    onClosed: msg => { forgetJoin(); session = null; view = null; clearInterval(countdownTimer); document.title = '루미큐브'; $('status').textContent = ''; $('timer').textContent = ''; show('setup'); showNotice(msg, null, null, 8000); },
+    onClosed: msg => { forgetJoin(); session = null; view = null; clearInterval(countdownTimer); countdownAt = null; document.title = '루미큐브'; $('status').textContent = ''; $('timer').textContent = ''; show('setup'); showNotice(msg, null, null, 8000); },
   });
   show('lobby');
 });
@@ -182,6 +185,13 @@ if (navigator.share) {
   });
 }
 
+// 둘이 늘 같이 하는 경우가 많아, 방장은 지난번 코드로 다시 열고 참가자는 지난번 코드·이름이 채워진 채 시작한다
+function loadRoomPref() { try { return JSON.parse(localStorage.getItem('rummi-room') || 'null') || {}; } catch { return {}; } }
+function saveRoomPref(role, code, name) { const p = loadRoomPref(); p[role] = { code, name }; p.last = role; try { localStorage.setItem('rummi-room', JSON.stringify(p)); } catch {} }
+const roomPref = loadRoomPref();
+if (roomPref.host) { $('hostName').value = roomPref.host.name || ''; $('hostCodeNote').textContent = `지난번과 같은 방 코드 ${roomPref.host.code}로 열려요. 상대는 같은 코드로 들어오면 돼요.`; $('hostCodeNote').classList.remove('hidden'); }
+if (roomPref.join) { $('joinCode').value = roomPref.join.code; $('joinName').value = roomPref.join.name; }
+if (roomPref.last === 'join') document.querySelector('[data-pane="paneJoin"]').click();
 // URL ?room=CODE 로 들어오면 참가 탭 자동 선택
 const roomParam = new URLSearchParams(location.search).get('room');
 if (roomParam) { $('joinCode').value = roomParam.toUpperCase(); document.querySelector('[data-pane="paneJoin"]').click(); }
@@ -203,7 +213,10 @@ function renderLobby(lobby) {
     </div>`).join('');
   $('lobbyPlayers').querySelectorAll('[data-remove]').forEach(b => b.addEventListener('click', () => session.removeSeat(Number(b.dataset.remove))));
   $('hostControls').classList.toggle('hidden', !isHost);
-  $('turnLimit').value = String(lobby.turnLimit);
+  const preset = [0, 30, 60, 120].includes(lobby.turnLimit) && !customTurn;
+  $('turnLimit').value = preset ? String(lobby.turnLimit) : 'custom';
+  $('turnLimitCustom').classList.toggle('hidden', preset);
+  if (!preset && lobby.turnLimit && document.activeElement !== $('turnLimitCustom')) $('turnLimitCustom').value = lobby.turnLimit;
   $('handSize').value = String(lobby.handSize || 14);
   $('itemsMode').value = lobby.items ? '1' : '0'; $('eventsMode').value = String(lobby.events || 0);
   const hand = lobby.handSize || 14, cap = maxHandSize(Math.max(2, lobby.players.length));
@@ -216,7 +229,19 @@ function renderLobby(lobby) {
   }
 }
 $('addCpuBtn').addEventListener('click', () => session.addCpu($('cpuLevel').value));
-$('turnLimit').addEventListener('change', () => session.setTurnLimit(Number($('turnLimit').value)));
+let customTurn = false;   // '직접 입력'을 골라 둔 동안은 숫자를 넣기 전이라도 그 칸을 보여 준다
+$('turnLimit').addEventListener('change', () => {
+  customTurn = $('turnLimit').value === 'custom';
+  if (customTurn) { $('turnLimitCustom').classList.remove('hidden'); $('turnLimitCustom').focus(); return; }
+  session.setTurnLimit(Number($('turnLimit').value));
+});
+$('turnLimitCustom').addEventListener('change', () => {
+  const n = Math.round(Number($('turnLimitCustom').value));
+  if (!n) return;
+  const s = Math.min(600, Math.max(10, n));
+  $('turnLimitCustom').value = s;
+  session.setTurnLimit(s);
+});
 $('handSize').addEventListener('change', () => session.setHandSize(Number($('handSize').value)));
 $('itemsMode').addEventListener('change', () => session.setItems($('itemsMode').value === '1'));
 $('eventsMode').addEventListener('change', () => session.setEvents(Number($('eventsMode').value)));
@@ -262,6 +287,7 @@ function dispatch(a) {
 let helpChecked = false;
 function onView(v, cpuView = false) {
   view = v;
+  viewDeadline = v.remaining != null ? Date.now() + v.remaining : (v.deadline || null);
   if (!cpuView && v.phase === 'playing') { const k = layoutKey(); if (layoutLoadedFor !== k) { layoutLoadedFor = k; loadLayout(); } }
   if (v.phase === 'over') return renderOver(v);
   show('game'); render(cpuView);
@@ -722,7 +748,7 @@ function render(cpuView = false) {
   const me = v.players[v.seat];
   if (cpuView) $('status').textContent = '';
   else if (myTurn) $('status').textContent = '내 차례';
-  else { const cur = v.players[v.turn]; $('status').textContent = cur && cur.type === 'cpu' ? `${cur.name.replace(/ \(어려움\)$/, '')} 생각 중…` : `${v.currentName} 차례`; }   // 좁은 상단바에 맞게 짧게
+  else { const cur = v.players[v.turn]; $('status').textContent = cur && cur.type === 'cpu' ? `${cur.name.replace(/ \(어려움\)$/, '')} 생각 중…` : `${v.currentName} 차례${cur && !cur.connected ? ' · 끊김, 기다리는 중' : ''}`; }   // 좁은 상단바에 맞게 짧게
   if (v.event && !cpuView) { const e = EVENTS[v.event.kind]; $('status').textContent += ` · ${e.icon}${e.name}`; $('status').title = e.desc; } else $('status').title = '';
   renderItems(v, myTurn && !cpuView);
 
@@ -752,7 +778,7 @@ function render(cpuView = false) {
   $('zonesBtn').textContent = free ? '묶음 칸 끄기' : '묶음 칸 켜기';
   $('zonesBtn').classList.toggle('hidden', cpuView);
   if (!myTurn) { const mine = new Set(v.rack.map(t => t.id)); for (const id of selected) if (!mine.has(id)) selected.delete(id); }   // 남의 차례엔 내 타일 선택만 남긴다
-  startCountdown(v.remaining != null ? Date.now() + v.remaining : (v.deadline || null));
+  startCountdown(viewDeadline);
 }
 
 let audioCtx = null;
@@ -773,7 +799,9 @@ function notifyTurn() {
   beep(660, 0.3, 880);
 }
 function startCountdown(deadline) {
-  clearInterval(countdownTimer);
+  // 같은 차례에 새 상태가 오면 전달 지연만큼 조금 다를 뿐이니 세던 걸 그대로 둔다(10초 경고음도 다시 안 울리게)
+  if (deadline && countdownAt && Math.abs(deadline - countdownAt) < 1500) return;
+  clearInterval(countdownTimer); countdownAt = deadline;
   const el = $('timer');
   if (!deadline) { el.textContent = ''; return; }
   warned10 = false;
@@ -1005,7 +1033,7 @@ document.addEventListener('keydown', e => {
 
 // ========== 종료 ==========
 function renderOver(v) {
-  clearInterval(countdownTimer);
+  clearInterval(countdownTimer); countdownAt = null;
   $('timer').textContent = ''; $('timer').classList.remove('urgent');   // 결과 화면엔 남은 시간이 의미 없음
   wasMyTurn = false; document.title = '루미큐브';
   const tileHtml = t => `<span class="tile ${t.joker ? 'joker' : t.color}">${t.joker ? '☺' : t.num}</span>`;

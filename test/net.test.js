@@ -11,7 +11,11 @@ class FakeConn {
   close() { if (!this.open) return; this.open = false; this.peerSide.open = false; const o = this.peerSide; queueMicrotask(() => { this.emit('close'); o.emit('close'); }); }
 }
 class FakePeer {
-  constructor(id) { this.id = id || 'anon' + Math.random(); this.h = {}; this.disconnected = false; peers.set(this.id, this); queueMicrotask(() => this.emit('open')); }
+  constructor(id) {
+    this.id = id || 'anon' + Math.random(); this.h = {}; this.disconnected = false;
+    if (id && peers.has(id)) { queueMicrotask(() => this.emit('error', { type: 'unavailable-id' })); return; }
+    peers.set(this.id, this); queueMicrotask(() => this.emit('open'));
+  }
   on(ev, fn) { (this.h[ev] ||= []).push(fn); }
   emit(ev, ...a) { (this.h[ev] || []).forEach(f => f(...a)); }
   connect(id) {
@@ -20,7 +24,7 @@ class FakePeer {
     return a;
   }
   reconnect() { this.disconnected = false; }
-  destroy() { peers.delete(this.id); }
+  destroy() { if (peers.get(this.id) === this) peers.delete(this.id); }
 }
 globalThis.Peer = FakePeer;
 globalThis.document = { visibilityState: 'visible', addEventListener() {}, removeEventListener() {} };
@@ -144,6 +148,19 @@ test('게임 중: 새 닉네임은 거절, 같은 닉네임은 다른 기기에�
   b2.s.dispatch({ type: 'draw' }); await tick(40);
   assert.equal(host.host.game.turn, 0, '새 기기의 행동이 자리 1로 처리돼야 함');
   host.destroy(); b2.s.destroy();
+});
+
+test('방장은 지난번 코드로 열고, 그 코드가 아직 서버에 남아 있으면 잠시 뒤 다시 시도해 같은 코드를 쓴다', async () => {
+  const a = new HostSession({ name: '방장', code: 'FIXD1', onLobby() {}, onState() {}, onError() {} });
+  await tick();
+  assert.equal(a.code, 'FIXD1');
+  const ready = [];
+  const b = new HostSession({ name: '방장', code: 'FIXD1', onLobby() {}, onState() {}, onError() {}, onReady: c => ready.push(c) });
+  await tick();
+  assert.deepEqual(ready, []);
+  a.destroy(); await new Promise(r => setTimeout(r, 2200));
+  assert.deepEqual(ready, ['FIXD1']); assert.equal(b.code, 'FIXD1');
+  b.destroy();
 });
 
 test('방장이 나가면 참가자에게 방이 닫혔다고 알리고, 그 코드로는 새로 못 들어온다', async () => {

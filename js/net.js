@@ -42,9 +42,10 @@ export function clearHostSave(storage = globalThis.localStorage) { try { storage
 /** 방장: 호스트 자신도 자리 0을 차지한다. 연결은 자리 번호가 아니라 토큰으로 묶는다(자리가 당겨져도 안전). */
 export class HostSession {
   /** restore: loadHostSave()가 돌려준 저장본을 넣으면 같은 코드·같은 판으로 되살린다 */
-  constructor({ name, onLobby, onState, onChat, onError, onReady, onStatus, onIdle, restore = null, storage = globalThis.localStorage }) {
-    this.code = restore ? restore.code : makeCode();
+  constructor({ name, code = null, onLobby, onState, onChat, onError, onReady, onStatus, onIdle, restore = null, storage = globalThis.localStorage }) {
+    this.code = restore ? restore.code : (code || makeCode());
     this.restoring = !!restore;
+    this.fixedCode = !restore && !!code;   // 지난번 코드로 다시 여는 중
     this.name = name;
     this.storage = storage;
     this.conns = new Map();   // token -> DataConnection
@@ -77,11 +78,12 @@ export class HostSession {
     this.peer.on('open', () => { this.onStatus('ok'); onReady && onReady(this.code); });
     this.peer.on('error', e => {
       if (e.type === 'unavailable-id') {
-        // 복구 중 옛 코드가 아직 서버에 남아 있으면 잠시 뒤 다시 시도(코드를 바꾸면 참가자가 못 찾는다)
-        if (this.restoring) {
+        // 복구·지난번 코드는 옛 연결이 아직 서버에 남아 있을 수 있어 잠시 뒤 다시 시도(코드를 바꾸면 참가자가 못 찾는다)
+        if (this.restoring || this.fixedCode) {
           this.retries = (this.retries || 0) + 1;
-          if (this.retries > 3) { this.onError && this.onError('이 방 코드가 다른 탭이나 기기에서 이미 열려 있어요. 그쪽을 닫고 다시 시도하세요.'); return; }
-          this.peer.destroy(); setTimeout(() => !this.destroyed && this.openPeer(onReady), 2000); return;
+          if (this.retries <= 3) { this.peer.destroy(); setTimeout(() => !this.destroyed && this.openPeer(onReady), 2000); return; }
+          if (this.restoring) { this.onError && this.onError('이 방 코드가 다른 탭이나 기기에서 이미 열려 있어요. 그쪽을 닫고 다시 시도하세요.'); return; }
+          this.fixedCode = false;   // 끝내 안 비면 새 코드로 연다
         }
         this.code = makeCode(); this.peer.destroy(); this.openPeer(onReady);
       }

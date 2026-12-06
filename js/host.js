@@ -3,9 +3,10 @@ import { createGame, current, moveTiles, endTurn, drawTile, resetTurn, undoMove,
 import { buildView } from './view.js';
 export const FIRST_TURN_DELAY = 3800;   // 판 시작 룰렛(약 3.5초)이 끝난 뒤 컴퓨터가 움직이게
 
-export const TURN_LIMITS = [0, 60, 120];
+export const TURN_LIMIT_RANGE = [10, 600];   // 직접 입력할 수 있는 한 차례 제한시간(초). 0은 제한 없음
 export const HAND_SIZES = [7, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30];   // 처음 받는 타일 수. 인원이 많으면 maxHandSize로 줄여서 나눠 준다
 export const CHAT_MAX = 80;
+export const AWAY_WAIT_MS = 2 * 60 * 1000;   // 제한시간이 없을 때 끊긴 사람 차례를 대신 넘기기까지 기다리는 시간
 export const IN_GAME = -2;   // addHuman 반환값: 게임 중이라 새 사람은 못 들어옴
 export const EMOJIS = ['👍', '👏', '😂', '🤣', '😊', '😍', '😎', '🤔', '😮', '😱', '😭', '😡', '🥲', '🤯', '😴', '👀', '🔥', '💯', '🎉', '❤️', '💪', '🙏', '🤝', '⏰'];
 
@@ -74,7 +75,7 @@ export class GameHost {
     if (this.game || idx === 0) return;
     this.seats.splice(idx, 1); this.broadcastLobby();
   }
-  setTurnLimit(sec) { this.turnLimit = TURN_LIMITS.includes(sec) ? sec : 0; this.broadcastLobby(); }
+  setTurnLimit(sec) { const s = Math.round(Number(sec)); this.turnLimit = s >= TURN_LIMIT_RANGE[0] && s <= TURN_LIMIT_RANGE[1] ? s : 0; this.broadcastLobby(); }
   setItems(on) { if (this.game) return; this.items = !!on; this.broadcastLobby(); }
   setEvents(n) { if (this.game) return; this.events = EVENT_GAPS.includes(n) ? n : 0; this.broadcastLobby(); }
   setHandSize(n) { if (this.game) return; this.handSize = HAND_SIZES.includes(n) ? n : 14; this.broadcastLobby(); }
@@ -109,13 +110,7 @@ export class GameHost {
     s.connected = false;
     if (!this.game) { this.seats.splice(seat, 1); this.broadcastLobby(); return; }
     this.game.players[seat].connected = false;
-    if (this.game.phase === 'playing' && this.game.turn === seat) {
-      this.setTimeout(() => {
-        if (this.game.phase === 'playing' && this.game.turn === seat && !this.game.players[seat].connected) {
-          drawTile(this.game); this.afterChange(true);
-        }
-      }, 3000);
-    }
+    if (this.game.phase === 'playing' && this.game.turn === seat) this.awayDraw();
     this.afterChange();
   }
 
@@ -192,9 +187,17 @@ export class GameHost {
     if (newTurn && p.type === 'cpu') {
       const roulette = g.turnNo === 0 || (g.event && g.event.from === g.turnNo);   // 판 시작·이벤트 룰렛이 도는 중이면 끝날 때까지 기다림
       this.setTimeout(() => { if (g.phase === 'playing' && current(g) === p) { runCpuTurn(g); this.afterChange(true); } }, roulette ? FIRST_TURN_DELAY : 800);
-    } else if (newTurn && p.connected === false) {
-      this.setTimeout(() => { if (g.phase === 'playing' && current(g) === p && p.connected === false) { drawTile(g); this.afterChange(true); } }, 3000);
-    }
+    } else if (newTurn && p.connected === false) this.awayDraw();
+  }
+  /** 끊긴 사람 차례: 폰에서 잠깐 다른 앱을 봐도 차례가 날아가지 않게 기다리다가, 그래도 안 오면 대신 뽑는다. 제한시간이 있으면 그 타이머에 맡긴다 */
+  awayDraw() {
+    if (this.turnLimit) return;
+    const g = this.game, p = current(g), no = g.turnNo;
+    this.setTimeout(() => {
+      if (this.game !== g || g.phase !== 'playing' || g.turnNo !== no || current(g) !== p || p.connected !== false) return;
+      g.log.push(`${p.name} 연결이 끊겨 대신 한 장 뽑음`);
+      drawTile(g); this.afterChange(true);
+    }, AWAY_WAIT_MS);
   }
   armTimer() {
     this.clearTimer();

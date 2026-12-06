@@ -301,7 +301,7 @@ body.is-dragging .table, body.is-dragging .rack { overflow: hidden; }
 .setup-card .tab { border: none; border-radius: 9px; background: transparent; color: var(--muted); padding: 10px 4px; font-size: 14px; font-weight: 600; white-space: nowrap; }
 .setup-card .tab.active { background: var(--accent); color: var(--accent-text); box-shadow: 0 2px 8px rgba(0,0,0,.35); }
 .setup-card label { color: var(--muted); font-size: 13px; margin: 12px 0 6px; }
-.setup-card input[type="text"], .setup-card select { display: block; width: 100%; margin-top: 6px; background: var(--input); color: var(--text); border: 1px solid #44584a; border-radius: 10px; padding: 12px 14px; font-size: 16px; }
+.setup-card input[type="text"], .setup-card input[type="number"], .setup-card select { display: block; width: 100%; margin-top: 6px; background: var(--input); color: var(--text); border: 1px solid #44584a; border-radius: 10px; padding: 12px 14px; font-size: 16px; }
 .setup-card input:focus, .setup-card select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(143,219,36,.2); }
 select option { background: var(--panel); color: var(--text); }   /* 펼친 목록 배경이 흰색이라 밝은 글자가 안 보임 */
 .setup-card input::placeholder { color: #6f7f6c; }
@@ -357,6 +357,7 @@ button.big { width: 100%; padding: 14px; font-size: 16px; border-radius: 12px; m
 .lobby-card #turnLimitView { text-align: left; margin: 4px 0; }
 .lobby-card #hostControls { display: block; margin: 10px 0 0; }
 .lobby-card #hostControls label { display: flex; align-items: center; gap: 8px; justify-content: space-between; margin: 0 0 10px; }
+#turnLimitCustom { width: 84px; flex: 0 0 auto; margin-top: 0; }
 .lobby-card #hostControls select { width: auto; margin: 0; padding: 8px 30px 8px 12px; }
 .lobby-card .row { display: flex; gap: 8px; }
 .lobby-card .row button { flex: 1; padding: 13px; font-size: 15px; border-radius: 12px; }
