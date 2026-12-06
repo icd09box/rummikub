@@ -23,8 +23,8 @@ let game = null;           // local 모드 전용
 let view = null;           // 현재 화면 상태
 let selected = new Set();
 let lastHumanShown = -1;
-let sortMode = 'num';        // num | color | free(내 맘대로)
-let freeLayout = { groups: [], bottom: [] };   // 내 맘대로 정리 배치(타일 id). groups = 위 묶음 칸들
+let sortMode = 'num';        // num | color
+let freeLayout = { groups: [], bottom: [] };   // 묶음 칸 배치(타일 id). groups = 위 묶음 칸들
 let pendingPlace = null;    // 바닥→내 타일로 가져올 때 놓을 자리
 let rackZoned = false;      // 내 타일 칸이 위(묶음)·아래 두 구역으로 나뉘어 있는지
 let lastTap = {};           // 두 번 클릭 판정용 { id, at }
@@ -363,14 +363,7 @@ document.addEventListener('pointerup', e => {
     pendingPlace = { ids: mine, ...place }; selected.clear();
     return dispatch({ type: 'move', ids: mine, to: { kind: 'rack' } });
   }
-  if (target.kind === 'rack' && d.inRack) {
-    // 묶음 칸을 꺼 둔 한 줄에서도 순서 바꾸기(남의 차례에도). 정렬 중이었으면 지금 보이는 순서에서 출발해 내 맘대로로
-    if (sortMode !== 'free') { const pinned = new Set(freeLayout.groups.flat()); freeLayout.bottom = sortRack(view.rack).map(t => t.id).filter(id => !pinned.has(id)); sortMode = 'free'; }
-    const { index } = rackPlacement(e.clientX, e.clientY, d.ids);
-    const before = freeLayout.groups.flat().filter(id => !d.ids.includes(id)).length;   // 한 줄에선 묶음 칸 타일이 앞에 온다
-    applyPlacement(d.ids, { zone: 'bottom', index: Math.max(0, index - before) });
-    selected.clear(); saveLayout(); return render();
-  }
+  if (target.kind === 'rack' && d.inRack) return render();   // 묶음 칸이 꺼져 있으면 늘 정렬 순서
   if (!(view.seat === view.turn)) { flash('내 차례가 아니에요. 지금은 내 타일 정리만 할 수 있어요.'); return render(); }
   if (target.kind === 'rack') {
     const newIds = new Set(view.newIds);
@@ -490,10 +483,10 @@ function displayOrder(table) {
   const keys = table.map(keyOf);
   return idx.sort((x, y) => keys[x][0] - keys[y][0] || keys[x][1] - keys[y][1] || keys[x][2] - keys[y][2] || x - y);
 }
-/** 내 맘대로 배치를 현재 손패에 맞춰 정리(없어진 id 제거, 새 id는 아래 줄 끝에) */
+/** 묶음 칸 배치를 현재 손패에 맞춰 정리(없어진 id 제거, 새 id는 아래 줄 끝에) */
 function layoutKey() { return 'rummi-layout-' + (session ? (session.code + '-' + view.seat) : 'local-' + view.seat); }
 function saveLayout() { try { sessionStorage.setItem(layoutKey(), JSON.stringify({ mode: sortMode, layout: freeLayout })); } catch {} }
-function loadLayout() { try { const d = JSON.parse(sessionStorage.getItem(layoutKey()) || 'null'); if (d && d.layout) { freeLayout = { groups: d.layout.groups || [], bottom: d.layout.bottom || [] }; sortMode = d.mode || 'free'; } } catch {} }
+function loadLayout() { try { const d = JSON.parse(sessionStorage.getItem(layoutKey()) || 'null'); if (d && d.layout) { freeLayout = { groups: d.layout.groups || [], bottom: d.layout.bottom || [] }; sortMode = d.mode === 'color' ? 'color' : 'num'; } } catch {} }
 let layoutLoadedFor = null;
 function freeOrder(rack) {
   const byId = new Map(rack.map(t => [t.id, t]));
@@ -597,7 +590,7 @@ function render(cpuView = false) {
   $('rowsBtn').classList.toggle('on', prefs.rows === 'two');
   $('emojiBtn').classList.toggle('hidden', mode === 'local');
   if (v.reaction && v.reaction.at !== lastReactionAt) { lastReactionAt = v.reaction.at; showReaction(v.reaction); }
-  // 묶음 칸(위)은 기본으로 켜 둔다. 숫자순·색깔순에선 위 칸 묶음은 그대로, 아래 칸만 정렬
+  // 묶음 칸(위)은 기본으로 켜 둔다. 위 칸 묶음은 그대로, 아래 칸만 정렬
   const o = cpuView ? null : freeOrder(v.rack);
   const free = !cpuView && prefs.zones;
   rackZoned = free;
@@ -620,7 +613,7 @@ function render(cpuView = false) {
     return el;
   };
   if (free) {
-    if (sortMode !== 'free') o.bottom = sortRack(o.bottom);
+    o.bottom = sortRack(o.bottom);
     const mkZone = (key, cls, tiles, parent) => {
       const z = document.createElement('div'); z.className = 'zone ' + cls; z.dataset.zone = key;
       tiles.forEach(t => z.appendChild(mkTile(t)));
@@ -631,7 +624,7 @@ function render(cpuView = false) {
     mkZone('gnew', 'top new' + (o.groups.length ? ' slim' : ''), [], row);   // 여기 놓으면 칸이 하나 더 생김
     rack.appendChild(row);
     mkZone('bottom', 'bottom', o.bottom, rack);
-  } else for (const t of (o && sortMode === 'free' ? [...o.groups.flat(), ...o.bottom] : sortRack(v.rack))) rack.appendChild(mkTile(t));
+  } else for (const t of sortRack(v.rack)) rack.appendChild(mkTile(t));
 
   $('players').innerHTML = v.players.map((x, i) => `
     <div class="p ${i === v.turn ? 'active' : ''} ${x.count === 1 && v.phase === 'playing' ? 'last-one' : ''}">
@@ -676,7 +669,7 @@ function render(cpuView = false) {
   $('suggestBtn').classList.toggle('hidden', !allowSuggest);
   $('autoPlayBtn').classList.toggle('hidden', !allowSuggest);
   $('suggestBtn').disabled = $('autoPlayBtn').disabled = !myTurn;
-  $('sortBtn').disabled = cpuView; $('sortBtn').textContent = { num: '숫자순', color: '색깔순', free: '내 맘대로' }[sortMode];
+  $('sortBtn').disabled = cpuView; $('sortBtn').textContent = { num: '숫자순', color: '색깔순' }[sortMode];
   $('rowsBtn').classList.toggle('hidden', free);   // 묶음 칸이 켜져 있으면 줄 수 설정은 의미 없음
   $('zonesBtn').textContent = free ? '묶음 칸 끄기' : '묶음 칸 켜기';
   $('zonesBtn').classList.toggle('hidden', cpuView);
@@ -907,9 +900,8 @@ function showReaction(r) {
   if (r.seat !== view.seat) { try { navigator.vibrate && navigator.vibrate(40); } catch {} }
 }
 $('sortBtn').addEventListener('click', () => {
-  sortMode = { num: 'color', color: 'free', free: 'num' }[sortMode];
+  sortMode = sortMode === 'num' ? 'color' : 'num';
   saveLayout();
-  if (sortMode === 'free') { flash('내 맘대로: 타일을 끌어서 순서를 바꾸고, 다 만든 묶음은 위 칸에 올려 두세요.'); $('hint').className = 'hint good'; }
   render();
 });
 $('drawBtn').addEventListener('click', () => { selected.clear(); dispatch({ type: 'draw' }); });
