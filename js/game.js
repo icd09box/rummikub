@@ -63,18 +63,35 @@ export function undoMove(g) {
   return true;
 }
 
-/** 타일 이동: from/to = {kind:'rack'} | {kind:'set', index} | {kind:'new'} */
-export function moveTiles(g, tileIds, to) {
+/** 같은 색 숫자 묶음에 빈 번호가 생겼으면 이어지는 숫자끼리 나눈 조각들(3 4 5 8 9 10 → 3 4 5 / 8 9 10), 아니면 null */
+export function splitAtGaps(tiles) {
+  if (tiles.length < 2 || tiles.some(t => t.joker) || new Set(tiles.map(t => t.color)).size !== 1) return null;
+  const sorted = tiles.slice().sort((a, b) => a.num - b.num);
+  if (new Set(sorted.map(t => t.num)).size !== sorted.length) return null;
+  const parts = [[sorted[0]]];
+  for (const t of sorted.slice(1)) { const last = parts[parts.length - 1]; if (t.num === last[last.length - 1].num + 1) last.push(t); else parts.push([t]); }
+  return parts.length > 1 ? parts : null;
+}
+
+/** 타일 이동: from/to = {kind:'rack'} | {kind:'set', index} | {kind:'new'}
+ *  opts.splitGaps: 바닥 묶음 중간에서 뺀 자리가 비면 남은 타일을 나눈다(사람 조작만. 한 수 취소 한 번에 같이 되돌아감) */
+export function moveTiles(g, tileIds, to, opts = {}) {
   const p = current(g);
   (g.history ||= []).push({ table: g.table.map(s => s.slice()), rack: p.rack.slice() });
   if (g.history.length > 60) g.history.shift();
   const ids = new Set(tileIds);
   const moving = [];
   p.rack = p.rack.filter(t => (ids.has(t.id) ? (moving.push(t), false) : true));
-  g.table = g.table.map(s => s.filter(t => (ids.has(t.id) ? (moving.push(t), false) : true)));
+  const touched = [];
+  g.table = g.table.map(s => { const rest = s.filter(t => (ids.has(t.id) ? (moving.push(t), false) : true)); if (rest.length !== s.length) touched.push(rest); return rest; });
   if (to.kind === 'rack') p.rack.push(...moving);
   else if (to.kind === 'new') g.table.push(moving);
   else g.table[to.index].push(...moving);
+  if (opts.splitGaps) {
+    const parts = new Map();
+    for (const rest of touched) { if (to.kind === 'set' && g.table[to.index] === rest) continue; const sp = splitAtGaps(rest); if (sp) parts.set(rest, sp); }
+    if (parts.size) g.table = g.table.flatMap(s => parts.get(s) || [s]);
+  }
   g.table = g.table.filter(s => s.length > 0);
 }
 

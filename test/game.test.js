@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createGame, current, moveTiles, endTurn, drawTile, resetTurn, runCpuTurn } from '../js/game.js';
+import { createGame, current, moveTiles, endTurn, drawTile, resetTurn, runCpuTurn, undoMove } from '../js/game.js';
 
 const seeded = (s => () => (s = (s * 16807) % 2147483647) / 2147483647)(42);
 
@@ -77,4 +77,26 @@ test('처음 타일 수는 인원에 맞춰 줄여 나눠 준다(뽑을 타일 1
   assert.equal(g3.pool.length, 16);
   const g4 = createGame(defs(4), Math.random, { handSize: 30 });
   assert.deepEqual(g4.players.map(p => p.rack.length), [24, 24, 24, 24]); assert.equal(g4.pool.length, 10);
+});
+
+test('바닥 묶음 중간에서 떼면 남은 타일을 이어지는 숫자끼리 나눈다(한 수 취소 한 번에 되돌아감)', () => {
+  const g = createGame([{ name: 'A' }, { name: 'B' }], Math.random);
+  const r = (n, id) => ({ id, color: 'red', num: n, joker: false });
+  g.table = [[3, 4, 5, 7, 8, 9, 10].map((n, i) => r(n, 900 + i))];
+  g.snapshot.table = g.table.map(s => s.slice());
+  moveTiles(g, [903], { kind: 'new' }, { splitGaps: true });   // 7을 뗌
+  assert.deepEqual(g.table.map(s => s.map(t => t.num)), [[3, 4, 5], [8, 9, 10], [7]]);
+  assert.ok(undoMove(g));
+  assert.deepEqual(g.table.map(s => s.map(t => t.num)), [[3, 4, 5, 7, 8, 9, 10]]);
+  // 끝에서 떼면 그대로, 옵션 없으면 안 나눔(컴퓨터 계산용)
+  g.table = [[7, 8, 9, 10, 11].map((n, i) => r(n, 800 + i))];
+  moveTiles(g, [804], { kind: 'new' }, { splitGaps: true });
+  assert.deepEqual(g.table.map(s => s.map(t => t.num)), [[7, 8, 9, 10], [11]]);
+  g.table = [[7, 8, 9, 10, 11].map((n, i) => r(n, 700 + i))];
+  moveTiles(g, [702], { kind: 'new' });
+  assert.deepEqual(g.table.map(s => s.map(t => t.num)), [[7, 8, 10, 11], [9]]);
+  // 조커가 섞여 있거나 같은 숫자 묶음이면 손대지 않는다
+  g.table = [[r(7, 600), r(8, 601), { id: 602, color: null, num: 0, joker: true }, r(10, 603), r(11, 604)]];
+  moveTiles(g, [601], { kind: 'new' }, { splitGaps: true });
+  assert.equal(g.table.length, 2);
 });

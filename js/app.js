@@ -240,7 +240,7 @@ $('handoffBtn').addEventListener('click', () => { lastHumanShown = current(game)
 
 function localDispatch(a) {
   switch (a.type) {
-    case 'move': moveTiles(game, a.ids, a.to); break;
+    case 'move': moveTiles(game, a.ids, a.to, { splitGaps: !!a.splitGaps }); break;
     case 'reset': resetTurn(game); break;
     case 'undo': if (!undoMove(game)) return flash('되돌릴 수가 없어요.'); break;
     case 'draw': drawTile(game); return localFlow();
@@ -251,6 +251,7 @@ function localDispatch(a) {
 
 function dispatch(a) {
   suggestIds.clear();
+  if (a.type === 'move') a.splitGaps = true;
   if (a.type === 'move' && a.to.kind !== 'rack') { lastMoved = new Set(a.ids); lastMovedAt = Date.now(); }
   else if (a.type !== 'move') lastMoved.clear();
   if (mode === 'local') return localDispatch(a);

@@ -151,7 +151,7 @@ export class GameHost {
           if (!a.ids.every(id => snap.has(id))) return { ok: false, error: '이번 차례에 내가 낸 타일만 다시 가져올 수 있어요.' };
         }
         if (a.to.kind === 'set' && !(a.to.index >= 0 && a.to.index < g.table.length)) return { ok: false, error: '잘못된 세트' };
-        moveTiles(g, a.ids, a.to); break;
+        moveTiles(g, a.ids, a.to, { splitGaps: !!a.splitGaps }); break;
       }
       case 'reset': resetTurn(g); break;
       case 'undo': if (!undoMove(g)) return { ok: false, error: '되돌릴 수가 없어요.' }; break;
