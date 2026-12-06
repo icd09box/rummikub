@@ -984,6 +984,24 @@ $('sortBtn').addEventListener('click', () => {
 });
 $('drawBtn').addEventListener('click', () => { selected.clear(); dispatch({ type: 'draw' }); });
 $('endBtn').addEventListener('click', () => { selected.clear(); dispatch({ type: 'end' }); });
+// PC 단축키. 마우스로 누른 버튼에 포커스가 남아 있으면 Enter·Space가 그 버튼까지 누르므로 기본 동작은 막는다
+document.addEventListener('keydown', e => {
+  if ($('game').classList.contains('hidden') || e.isComposing || e.altKey) return;
+  const t = e.target;
+  if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+  if (document.querySelector('.modal:not(.hidden)')) return;
+  const press = id => { e.preventDefault(); const b = $(id); if (!b.disabled && !b.classList.contains('hidden')) b.click(); };
+  if (e.ctrlKey || e.metaKey) { if (e.code === 'KeyZ' && !e.shiftKey) press('undoBtn'); return; }
+  if (e.key === 'Escape') { if (selected.size) { selected.clear(); render(); } }
+  else if (e.key === 'Enter') press('endBtn');
+  else if (e.code === 'Space') {
+    // 뽑기는 이번 차례에 옮긴 걸 전부 되돌리니, 옮긴 게 있으면 실수로 누른 걸로 보고 막는다
+    if (view && view.changed) { e.preventDefault(); flash('타일을 옮긴 상태라 Space로는 안 뽑아요. 정말 뽑으려면 버튼을 누르세요.'); }
+    else press('drawBtn');
+  }
+  else if (e.code === 'KeyZ') press('undoBtn');
+  else if (e.code === 'KeyS') press('sortBtn');
+});
 
 // ========== 종료 ==========
 function renderOver(v) {
