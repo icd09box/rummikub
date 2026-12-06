@@ -30,7 +30,8 @@ export const EVENTS = {
   gift: { icon: '🎁', name: '아이템 선물', desc: '모두 아이템을 하나씩 받았어요' },
   peace: { icon: '😇', name: '평화', desc: '아무 일도 없어요' },
 };
-export const EVENT_EVERY = 3;   // 몇 바퀴마다 이벤트 룰렛
+export const EVENT_GAPS = [3, 5, 7, 10];   // 방장이 고르는 이벤트 간격(몇 바퀴마다)
+export const EVENT_EVERY = 5;
 /** 이번 판에 나올 수 있는 이벤트(아이템이 꺼져 있으면 선물 빼기, 제한시간 없는 같은 기기 모드면 번개 빼기) */
 export function eventKinds({ items = false, timer = true } = {}) {
   return Object.keys(EVENTS).filter(k => (k !== 'gift' || items) && (k !== 'lightning' || timer));
@@ -65,6 +66,7 @@ export function createGame(playerDefs, rng = Math.random, opts = {}) {
     turnNo: 0,
     itemsOn: !!opts.items,
     eventsOn: !!opts.events,
+    eventEvery: opts.eventEvery || EVENT_EVERY,
     eventKinds: opts.eventKinds || eventKinds({ items: !!opts.items }),
     event: null,     // { id, kind, from, until, notes }
     seq: 0,          // 아이템·이벤트 알림 번호
@@ -191,11 +193,11 @@ function advance(g) {
   beginTurn(g);
 }
 
-/** EVENT_EVERY 바퀴마다 이번 한 바퀴의 이벤트를 정한다(바퀴가 끝나면 사라짐) */
+/** eventEvery 바퀴마다 이번 한 바퀴의 이벤트를 정한다(바퀴가 끝나면 사라짐) */
 function rollEvent(g, rng = Math.random) {
   const n = g.players.length;
   if (g.event && g.turnNo >= g.event.until) g.event = null;
-  if (g.turnNo === 0 || g.turnNo % (EVENT_EVERY * n) !== 0 || !g.eventKinds.length) return;
+  if (g.turnNo === 0 || g.turnNo % (g.eventEvery * n) !== 0 || !g.eventKinds.length) return;
   const kind = g.eventKinds[Math.floor(rng() * g.eventKinds.length)];
   g.event = { id: ++g.seq, kind, from: g.turnNo, until: g.turnNo + n, notes: {} };
   if (kind === 'draw1') g.players.forEach(pl => { if (g.pool.length) pl.rack.push(g.pool.shift()); });
@@ -212,6 +214,9 @@ function rollEvent(g, rng = Math.random) {
   const e = EVENTS[kind];
   g.log.push(`이벤트 ${e.icon} ${e.name}: ${e.desc}`);
 }
+
+/** 다음 이벤트 룰렛까지 남은 바퀴(지금 바퀴 포함) */
+export function lapsToEvent(g) { const n = g.players.length, period = g.eventEvery * n; return Math.ceil((period - g.turnNo % period) / n); }
 
 // 지금 차례인 사람의 손이 바뀌면 차례 시작 기록도 같이 고쳐야 검증·처음대로가 맞는다
 function rackOut(g, pl, tile) { pl.rack = pl.rack.filter(t => t.id !== tile.id); if (pl === current(g)) g.snapshot.rack = g.snapshot.rack.filter(t => t.id !== tile.id); }

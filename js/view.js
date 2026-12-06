@@ -1,5 +1,5 @@
 // 플레이어 1명 시점의 화면 상태(view). JSON으로 전송 가능해야 한다.
-import { current, checkTurn } from './game.js';
+import { current, checkTurn, lapsToEvent } from './game.js';
 
 const key = table => JSON.stringify(table.map(s => s.map(t => t.id)));
 
@@ -37,7 +37,9 @@ export function buildView(g, seat, extra = {}) {
     peek: g.peek && g.peek.seat === seat ? g.peek : null,   // 엿본 내용은 쓴 사람에게만
     eventsOn: !!g.eventsOn,
     eventKinds: g.eventsOn ? g.eventKinds : [],
-    event: g.event ? { id: g.event.id, kind: g.event.kind, from: g.event.from, until: g.event.until, note: (g.event.notes || {})[seat] || null } : null,
+    eventEvery: g.eventsOn ? g.eventEvery : 0,
+    eventIn: g.eventsOn ? lapsToEvent(g) : 0,
+    event: g.event ? { id: g.event.id, kind: g.event.kind, from: g.event.from, until: g.event.until, left: g.event.until - g.turnNo, note: (g.event.notes || {})[seat] || null } : null,
     ...extra,
   };
 }

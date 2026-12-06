@@ -119,8 +119,8 @@
       <label>아이템
         <select id="itemsMode"><option value="0">끄기</option><option value="1">켜기 (각자 무작위 2개로 시작)</option></select>
       </label>
-      <label>이벤트 룰렛
-        <select id="eventsMode"><option value="0">끄기</option><option value="1">켜기 (3바퀴마다 특별 규칙)</option></select>
+      <label>이벤트 룰렛 (1바퀴 = 모두 한 번씩)
+        <select id="eventsMode"><option value="0">끄기</option><option value="3">3바퀴마다</option><option value="5">5바퀴마다</option><option value="7">7바퀴마다</option><option value="10">10바퀴마다</option></select>
       </label>
       <label>컴퓨터 난이도
         <select id="cpuLevel"><option value="normal">보통 (자기 타일만 냄)</option><option value="hard">어려움 (바닥도 다시 짬)</option></select>
@@ -155,7 +155,7 @@
   <div id="emojiBar" class="emoji-bar hidden"></div>
   <aside class="side">
     <div id="players" class="players"></div>
-    <div class="pool">남은 타일 <b id="poolCount"></b>장</div>
+    <div class="pool">남은 타일 <b id="poolCount"></b>장<span id="eventInfo" class="event-info hidden"></span></div>
     <div id="log" class="log"></div>
   </aside>
   <main class="board">
@@ -214,7 +214,7 @@
       <li><b>바닥 정리</b>를 켜면 내 화면에서만 묶음이 색·숫자 순으로 정렬돼 보여요. 다른 사람 화면은 그대로예요.</li>
       <li>온라인에서는 위쪽 💬 버튼으로 채팅하고(로비·결과 화면에서도 돼요), 😊 버튼으로 👍 😂 같은 반응을 보낼 수 있어요. 아래 <b>2줄</b>로 내 타일을 두 줄로 보고, <b>타일 칸 내리기</b>로 접으면 바닥이 넓어져요(접힌 칸 위로 끌어다 놓아도 돌아와요). 폰 브라우저 메뉴의 "홈 화면에 추가"를 쓰면 앱처럼 열려요.</li>
       <li><b>아이템</b>(방장이 켰을 때): 각자 무작위 2개로 시작하고, 내 차례에 하나씩 써요. 👀 엿보기(상대 타일 5초 보기), 🔄 맞바꾸기(내 타일 1장을 먼저 눌러 고르고 쓰면 상대 타일 무작위 1장과 바뀜), 🃏 조커 뺏기(상대에게 조커가 없으면 내가 2장 먹음), 🎨 숫자·색 바꾸기(내 타일 1장을 고르고 원하는 타일을 고르면 더미에 남은 같은 타일과 바뀜. 더미에 없으면 아이템은 남고 다음 차례에 다시).</li>
-      <li><b>이벤트 룰렛</b>(방장이 켰을 때): 3바퀴마다 룰렛이 돌아 그 한 바퀴만 특별 규칙이 생겨요. 🃏 다 같이 1장, 🔓 자유 바퀴(30점 조건 없음), 💸 뽑기 2배, 🔁 한 장씩 넘기기, 🧊 얼음 바퀴(바닥 다시 짜기 금지), ⚡ 번개 바퀴(30초), 🎁 아이템 선물, 😇 평화. 지금 이벤트는 위쪽 차례 표시 옆에 나와요.</li>
+      <li><b>이벤트 룰렛</b>(방장이 켰을 때): 방장이 정한 바퀴(3·5·7·10)마다 룰렛이 돌아 그 한 바퀴만 특별 규칙이 생겨요. 1바퀴는 모두 한 번씩 하는 것이에요. 🃏 다 같이 1장, 🔓 자유 바퀴(30점 조건 없음), 💸 뽑기 2배, 🔁 한 장씩 넘기기, 🧊 얼음 바퀴(바닥 다시 짜기 금지), ⚡ 번개 바퀴(30초), 🎁 아이템 선물, 😇 평화. 지금 이벤트는 위쪽 차례 표시 옆에, 다음 이벤트까지 남은 바퀴와 지금 이벤트의 남은 차례는 남은 타일 수 아래에 나와요.</li>
       <li>노란 테두리 타일은 바로 앞 사람이 방금 낸 타일이에요. 바닥 위 줄에 누가 뭘 냈는지도 나와요. 연두색으로 빛나는 타일이 이번 차례에 낸 타일이에요. 빨간 테두리 묶음은 아직 규칙에 안 맞는다는 뜻이에요.</li>
     </ol>
     <div class="prefs">

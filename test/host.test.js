@@ -171,6 +171,20 @@ test('처음 받는 타일 수를 정하면 그만큼 나눠 주고, 목록에 �
   const h2 = mkHost().h; h2.setHandSize(99); assert.equal(h2.handSize, 14);
 });
 
+test('이벤트 룰렛 간격: 목록에 있는 바퀴만 받고 게임에 넘긴다', () => {
+  const { h, sent } = mkHost();
+  h.addHuman('A', 'ta'); h.addHuman('B', 'tb');
+  h.setEvents(7);
+  assert.equal(sent.filter(x => x.msg.t === 'lobby').at(-1).msg.events, 7);
+  h.setEvents(4); assert.equal(h.events, 0);   // 목록에 없으면 끔
+  h.setEvents(10);
+  assert.ok(h.start(seeded));
+  assert.equal(h.game.eventsOn, true); assert.equal(h.game.eventEvery, 10);
+  const v = sent.filter(x => x.msg.t === 'state' && x.seat === 0).at(-1).msg.view;
+  assert.equal(v.eventEvery, 10); assert.equal(v.eventIn, 10);
+  h.setEvents(3); assert.equal(h.events, 10);   // 게임 중엔 안 바뀜
+});
+
 test('채팅: 로비에서도 보내지고 모두에게 같은 목록이 가며, 빈 글·연타는 막는다', () => {
   const { h, sent } = mkHost();
   h.addHuman('A', 'ta'); h.addHuman('B', 'tb');

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createGame, current, moveTiles, endTurn, drawTile, resetTurn, runCpuTurn, undoMove, useItem, checkTurn } from '../js/game.js';
+import { createGame, current, moveTiles, endTurn, drawTile, resetTurn, runCpuTurn, undoMove, useItem, checkTurn, lapsToEvent } from '../js/game.js';
 
 const seeded = (s => () => (s = (s * 16807) % 2147483647) / 2147483647)(42);
 
@@ -163,7 +163,7 @@ test('숫자·색 바꾸기: 더미에 있으면 맞바꾸고, 없으면 이번 
 });
 
 test('이벤트 룰렛: 3바퀴마다 한 바퀴 동안만, 뽑기 2배·자유 바퀴·얼음 바퀴 적용', () => {
-  const g = createGame([{ name: 'A' }, { name: 'B' }], Math.random, { events: true, eventKinds: ['draw2'] });
+  const g = createGame([{ name: 'A' }, { name: 'B' }], Math.random, { events: true, eventEvery: 3, eventKinds: ['draw2'] });
   for (let i = 0; i < 5; i++) drawTile(g);
   assert.equal(g.event, null);
   drawTile(g);   // 6번째 차례가 끝나면(2명 × 3바퀴) 이벤트 시작
@@ -194,8 +194,22 @@ test('이벤트 룰렛: 3바퀴마다 한 바퀴 동안만, 뽑기 2배·자유 
   assert.equal(checkTurn(ice).ok, true);           // 붙이기는 됨
 });
 
+test('이벤트 간격: 정한 바퀴마다 돌고, 남은 바퀴·남은 차례를 셀 수 있다', () => {
+  const g = createGame([{ name: 'A' }, { name: 'B' }], Math.random, { events: true, eventEvery: 5, eventKinds: ['peace'] });
+  assert.equal(lapsToEvent(g), 5);
+  drawTile(g); assert.equal(lapsToEvent(g), 5);   // 같은 바퀴 안에선 그대로
+  drawTile(g); assert.equal(lapsToEvent(g), 4);
+  for (let i = 0; i < 7; i++) drawTile(g);
+  assert.equal(lapsToEvent(g), 1); assert.equal(g.event, null);
+  drawTile(g);   // 10번째 차례(2명 × 5바퀴)가 끝나면 시작
+  assert.equal(g.event.kind, 'peace');
+  assert.equal(g.event.until - g.turnNo, 2);
+  drawTile(g); assert.equal(g.event.until - g.turnNo, 1);
+  drawTile(g); assert.equal(g.event, null); assert.equal(lapsToEvent(g), 4);
+});
+
 test('이벤트: 한 장씩 넘기기는 개수를 유지하며 다음 사람에게 넘긴다', () => {
-  const g = createGame([{ name: 'A' }, { name: 'B' }, { name: 'C' }], Math.random, { events: true, eventKinds: ['pass1'] });
+  const g = createGame([{ name: 'A' }, { name: 'B' }, { name: 'C' }], Math.random, { events: true, eventEvery: 3, eventKinds: ['pass1'] });
   const total = () => g.players.map(p => p.rack.length);
   const before = total();
   for (let i = 0; i < 9; i++) drawTile(g);

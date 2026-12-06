@@ -1,5 +1,5 @@
 // 방장(호스트) 로직: 자리 배정, 행동 검증·적용, 각 참가자 시점 view 전송. 네트워크 구현에 독립.
-import { createGame, current, moveTiles, endTurn, drawTile, resetTurn, undoMove, runCpuTurn, useItem } from './game.js';
+import { createGame, current, moveTiles, endTurn, drawTile, resetTurn, undoMove, runCpuTurn, useItem, EVENT_GAPS } from './game.js';
 import { buildView } from './view.js';
 export const FIRST_TURN_DELAY = 3800;   // 판 시작 룰렛(약 3.5초)이 끝난 뒤 컴퓨터가 움직이게
 
@@ -24,7 +24,7 @@ export class GameHost {
     this.turnLimit = 0;    // 초, 0 = 없음
     this.handSize = 14;
     this.items = false;    // 아이템 모드
-    this.events = false;   // 이벤트 룰렛
+    this.events = 0;   // 이벤트 룰렛: 몇 바퀴마다(0이면 끔)
     this.chatLog = [];     // { id, seat, name, text, at } 최근 50개
     this.chatSeq = 0;
     this._chatAt = {};
@@ -42,7 +42,7 @@ export class GameHost {
   /** serialize()한 상태로 되살림. 타이머·CPU 차례는 다시 돈다. */
   restore(data) {
     this.seats = data.seats.map(s => ({ ...s, connected: s.type === 'cpu' || s.token === 'host' }));
-    this.turnLimit = data.turnLimit || 0; this.handSize = data.handSize || 14; this.items = !!data.items; this.events = !!data.events; this.round = data.round || 0;
+    this.turnLimit = data.turnLimit || 0; this.handSize = data.handSize || 14; this.items = !!data.items; this.events = EVENT_GAPS.includes(data.events) ? data.events : 0; this.round = data.round || 0;
     this.watchers = [];   // 구경꾼은 다시 접속하면서 되살아난다
     this.game = data.game || null;
     if (this.game) this.game.players.forEach((p, i) => { p.connected = this.seats[i].connected; });
@@ -89,7 +89,7 @@ export class GameHost {
   }
   setTurnLimit(sec) { this.turnLimit = TURN_LIMITS.includes(sec) ? sec : 0; this.broadcastLobby(); }
   setItems(on) { if (this.game) return; this.items = !!on; this.broadcastLobby(); }
-  setEvents(on) { if (this.game) return; this.events = !!on; this.broadcastLobby(); }
+  setEvents(n) { if (this.game) return; this.events = EVENT_GAPS.includes(n) ? n : 0; this.broadcastLobby(); }
   setHandSize(n) { if (this.game) return; this.handSize = HAND_SIZES.includes(n) ? n : 14; this.broadcastLobby(); }
   lobbyState() {
     return { t: 'lobby', players: this.seats.map(s => ({ name: s.name, type: s.type, connected: s.connected, level: s.level, wins: s.wins || 0 })), watchers: this.watchers.map(w => w.name), turnLimit: this.turnLimit, handSize: this.handSize, items: this.items, events: this.events };
@@ -101,7 +101,7 @@ export class GameHost {
     if (!this.canStart()) return false;
     const totals = this._totals || [];
     const first = randomFirst ? Math.floor(Math.random() * this.seats.length) : 0;
-    this.game = createGame(this.seats.map((s, i) => ({ name: s.name, type: s.type, level: s.level, total: totals[i] || 0, wins: s.wins || 0 })), rng, { round: this.round + 1, first, handSize: this.handSize, items: this.items, events: this.events });
+    this.game = createGame(this.seats.map((s, i) => ({ name: s.name, type: s.type, level: s.level, total: totals[i] || 0, wins: s.wins || 0 })), rng, { round: this.round + 1, first, handSize: this.handSize, items: this.items, events: this.events > 0, eventEvery: this.events });
     this.game.players.forEach((p, i) => { p.connected = this.seats[i].connected; });
     this.afterChange(true);
     return true;

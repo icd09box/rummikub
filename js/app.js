@@ -208,9 +208,9 @@ function renderLobby(lobby) {
   $('lobbyWatchers').textContent = ws.length ? `구경 중(다음 판부터 참가): ${ws.join(', ')}` : '';
   $('turnLimit').value = String(lobby.turnLimit);
   $('handSize').value = String(lobby.handSize || 14);
-  $('itemsMode').value = lobby.items ? '1' : '0'; $('eventsMode').value = lobby.events ? '1' : '0';
+  $('itemsMode').value = lobby.items ? '1' : '0'; $('eventsMode').value = String(lobby.events || 0);
   const hand = lobby.handSize || 14, cap = maxHandSize(Math.max(2, lobby.players.length));
-  $('turnLimitView').textContent = `${lobby.turnLimit ? `턴 제한 ${lobby.turnLimit}초` : '턴 제한 없음'} · 처음 타일 ${hand}장${hand > cap ? ` (${lobby.players.length}명이라 ${cap}장씩)` : ''}${lobby.items ? ' · 아이템 켬' : ''}${lobby.events ? ' · 이벤트 룰렛 켬' : ''}`;
+  $('turnLimitView').textContent = `${lobby.turnLimit ? `턴 제한 ${lobby.turnLimit}초` : '턴 제한 없음'} · 처음 타일 ${hand}장${hand > cap ? ` (${lobby.players.length}명이라 ${cap}장씩)` : ''}${lobby.items ? ' · 아이템 켬' : ''}${lobby.events ? ` · 이벤트 룰렛 ${lobby.events}바퀴마다` : ''}`;
   if (isHost) {
     const n = lobby.players.length;
     $('lobbyStart').disabled = n < 2;
@@ -222,7 +222,7 @@ $('addCpuBtn').addEventListener('click', () => session.addCpu($('cpuLevel').valu
 $('turnLimit').addEventListener('change', () => session.setTurnLimit(Number($('turnLimit').value)));
 $('handSize').addEventListener('change', () => session.setHandSize(Number($('handSize').value)));
 $('itemsMode').addEventListener('change', () => session.setItems($('itemsMode').value === '1'));
-$('eventsMode').addEventListener('change', () => session.setEvents($('eventsMode').value === '1'));
+$('eventsMode').addEventListener('change', () => session.setEvents(Number($('eventsMode').value)));
 $('lobbyStart').addEventListener('click', () => session.start(true));   // 먼저 할 사람은 무작위(룰렛으로 보여 줌)
 
 // ========== 로컬(핫시트) 흐름 ==========
@@ -710,6 +710,10 @@ function render(cpuView = false) {
       <span class="meta">${x.count}장${x.hasMelded ? '' : ' · 30점 전'}${v.itemsOn ? ` · 🎒${x.itemCount || 0}` : ''}</span>
     </div>`).join('');
   $('poolCount').textContent = v.pool;
+  const ei = $('eventInfo');
+  ei.classList.toggle('hidden', !v.eventsOn || v.phase !== 'playing' || cpuView);
+  if (v.event) { const e = EVENTS[v.event.kind]; ei.textContent = `${e.icon} ${e.name} · ${v.event.left > 1 ? `${v.event.left}차례 남음` : '마지막 차례'}`; ei.title = e.desc; }
+  else if (v.eventsOn) { ei.textContent = v.eventIn > 1 ? `🎰 이벤트까지 ${v.eventIn}바퀴` : '🎰 이번 바퀴 끝나면 이벤트'; ei.title = `${v.eventEvery}바퀴마다 이벤트 룰렛이 돌아요(1바퀴 = 모두 한 번씩)`; }
   // 마지막 한 장 경고(사람마다 한 번)
   v.players.forEach((x, i) => {
     if (x.count === 1 && v.phase === 'playing' && !lastOneWarned.has(i) && i !== v.seat) {
