@@ -918,7 +918,12 @@ $('endBtn').addEventListener('click', () => { selected.clear(); dispatch({ type:
 // ========== 종료 ==========
 function renderOver(v) {
   clearInterval(countdownTimer);
+  $('timer').textContent = ''; $('timer').classList.remove('urgent');   // 결과 화면엔 남은 시간이 의미 없음
   wasMyTurn = false; document.title = '루미큐브';
+  const tileHtml = t => `<span class="tile ${t.joker ? 'joker' : t.color}">${t.joker ? '☺' : t.num}</span>`;
+  $('finalTable').innerHTML = v.table.length
+    ? v.table.map(s => { const a = analyzeSet(s); return `<div class="final-set">${(a.ok ? a.ordered : s).map(tileHtml).join('')}</div>`; }).join('')
+    : '<p class="muted small">바닥에 낸 묶음이 없어요.</p>';
   const w = v.players[v.winner];
   const round = v.round || 1;
   $('roundInfo').textContent = `${round}판째 결과`;
@@ -933,6 +938,10 @@ function renderOver(v) {
   $('rematchWait').classList.toggle('hidden', canRematch);
   show('over');
 }
+$('finalTableBtn').addEventListener('click', () => {
+  const open = $('finalTable').classList.toggle('hidden') === false;
+  $('finalTableBtn').textContent = open ? '마지막 바닥 접기' : '마지막 바닥 보기';
+});
 $('shareResultBtn').addEventListener('click', async () => {
   const v = view; if (!v) return;
   const c = document.createElement('canvas'); const W = 720, rowH = 64; const H = 200 + rowH * v.players.length + 60; c.width = W; c.height = H;

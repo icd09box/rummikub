@@ -366,6 +366,9 @@ button.big { width: 100%; padding: 14px; font-size: 16px; border-radius: 12px; m
 .over-card .scores td { padding: 10px 8px; border-bottom: 1px solid #2a382e; }
 .over-card .scores tr:last-child td { border-bottom: none; }
 .over-card .scores tr.winner td { color: var(--accent); font-weight: 700; }
+.final-table { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin: 10px 0; padding: 10px; border-radius: 12px; background: radial-gradient(ellipse at center, #2b5a36, #1d3a25); max-height: 45vh; overflow-y: auto; }
+.final-set { display: flex; gap: 2px; padding: 4px; border-radius: 8px; background: rgba(0,0,0,.25); }
+.final-set .tile { width: 26px; height: 36px; font-size: 14px; cursor: default; }
 
 /* 상대가 방금 낸 타일: 날아와 놓이는 움직임 */
 @keyframes flyIn { 0% { opacity: 0; transform: translateY(-40px) scale(1.25) rotate(-6deg); } 60% { opacity: 1; transform: translateY(4px) scale(1.05); } 100% { transform: none; } }
