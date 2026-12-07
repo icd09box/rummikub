@@ -442,6 +442,12 @@ body.shake #game { animation: shake .5s; }
 .item-bar { display: inline-flex; gap: 4px; margin-left: 8px; flex-wrap: wrap; }
 .item-bar button.item { padding: 3px 8px; font-size: 12px; }
 .item-bar button.item:disabled { opacity: .45; }
+.item-bar button.item.theirs:not(:disabled) { border-color: #ffb347; box-shadow: 0 0 8px rgba(255,179,71,.55); }   /* 지금 끼어들 수 있음 */
+.item-bar button.item.auto { border-style: dashed; opacity: .8; }
+.tile.frozen { background: linear-gradient(160deg, #eaf8ff, #b9e3fb); border-bottom-color: #7fb8d8; box-shadow: 0 0 0 2px #7cc8f2 inset; position: relative; cursor: not-allowed; }
+.tile.frozen::after { content: '❄'; position: absolute; top: 0; right: 2px; font-size: 10px; color: #3a8fc4; }
+body.fog #table { filter: blur(9px) saturate(.4); box-shadow: inset 0 0 0 2000px rgba(225,232,236,.4); transition: filter .4s, box-shadow .4s; }
+#table { transition: filter .8s, box-shadow .8s; }
 @media (max-width: 720px) { .item-bar .nm { display: none; } .item-bar button.item { font-size: 15px; padding: 2px 6px; } }
 .chooser .modal-box, .peek .modal-box { text-align: center; max-width: 380px; }
 .chooser .choices { display: flex; flex-direction: column; gap: 8px; margin: 6px 0 10px; }

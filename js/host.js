@@ -1,8 +1,9 @@
 // 방장(호스트) 로직: 자리 배정, 행동 검증·적용, 각 참가자 시점 view 전송. 네트워크 구현에 독립.
-import { createGame, current, moveTiles, endTurn, drawTile, resetTurn, undoMove, runCpuTurn, useItem, EVENT_GAPS } from './game.js';
+import { createGame, current, moveTiles, endTurn, drawTile, resetTurn, undoMove, runCpuTurn, useItem, EVENT_GAPS, ITEMS } from './game.js';
 import { buildView } from './view.js';
 export const FIRST_TURN_DELAY = 5000;   // 판 시작 룰렛(약 4.5초)이 끝난 뒤 컴퓨터가 움직이게
 export const EVENT_TURN_DELAY = 7000;   // 이벤트 돌림판(결과 보기까지 약 6.5초)
+export const INTERRUPT_GRACE_MS = 5000;   // 차례가 시작되고(룰렛이 끝나고) 이만큼은 끼어들기 아이템을 못 씀. 시작하자마자 끊기 방지
 
 export const TURN_LIMIT_RANGE = [10, 600];   // 직접 입력할 수 있는 한 차례 제한시간(초). 0은 제한 없음
 export const HAND_SIZES = [7, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30];   // 처음 받는 타일 수. 인원이 많으면 maxHandSize로 줄여서 나눠 준다
@@ -32,6 +33,7 @@ export class GameHost {
     this._chatAt = {};
     this.deadline = null;
     this._timer = null;
+    this.turnStartedAt = 0;   // 지금 차례가 화면에서 실제로 시작된 시각(룰렛 시간 포함)
     this.round = 0;        // 끝난 판 수
     this.onPersist = null; // 상태가 바뀔 때마다 호출(방장 새로고침 복구용)
   }
@@ -91,7 +93,7 @@ export class GameHost {
     if (!this.canStart()) return false;
     const totals = this._totals || [];
     const first = randomFirst ? Math.floor(Math.random() * this.seats.length) : 0;
-    this.game = createGame(this.seats.map((s, i) => ({ name: s.name, type: s.type, level: s.level, total: totals[i] || 0, wins: s.wins || 0 })), rng, { round: this.round + 1, first, handSize: this.handSize, items: this.items > 0, itemCount: this.items, events: this.events > 0, eventEvery: this.events });
+    this.game = createGame(this.seats.map((s, i) => ({ name: s.name, type: s.type, level: s.level, total: totals[i] || 0, wins: s.wins || 0 })), rng, { round: this.round + 1, first, handSize: this.handSize, items: this.items > 0, itemCount: this.items, timed: this.turnLimit > 0, events: this.events > 0, eventEvery: this.events });
     this.game.players.forEach((p, i) => { p.connected = this.seats[i].connected; });
     this.afterChange(true);
     return true;
@@ -123,6 +125,7 @@ export class GameHost {
     if (a && a.type === 'react') return this.react(seat, a.emoji);
     if (a && a.type === 'chat') return this.chat(seat, (this.seats[seat] || {}).name, a.text, seat);
     if (!g || g.phase !== 'playing') return { ok: false, error: '게임이 진행 중이 아닙니다.' };
+    if (a.type === 'item') return this.item(seat, a);
     if (g.turn !== seat) return { ok: false, error: '내 차례가 아닙니다.' };
     let turnEnded = false;
     switch (a.type) {
@@ -133,14 +136,10 @@ export class GameHost {
           if (!a.ids.every(id => snap.has(id))) return { ok: false, error: '이번 차례에 내가 낸 타일만 다시 가져올 수 있어요.' };
         }
         if (a.to.kind === 'set' && !(a.to.index >= 0 && a.to.index < g.table.length)) return { ok: false, error: '잘못된 세트' };
+        if (a.to.kind !== 'rack' && (g.frozen || []).some(id => a.ids.includes(id))) return { ok: false, error: '🧊 언 타일은 이번 차례에 못 내요.' };
         moveTiles(g, a.ids, a.to, { splitGaps: !!a.splitGaps }); break;
       }
       case 'reset': resetTurn(g); break;
-      case 'item': {
-        const r = useItem(g, seat, a.item, { target: a.target, give: a.give, color: a.color, num: a.num });
-        this.afterChange();   // 실패해도(숫자·색 바꾸기 헛걸음) 이번 차례 사용 여부가 바뀔 수 있다
-        return r;
-      }
       case 'undo': if (!undoMove(g)) return { ok: false, error: '되돌릴 수가 없어요.' }; break;
       case 'draw': drawTile(g); turnEnded = true; break;
       case 'end': { const r = endTurn(g); if (!r.ok) return { ok: false, error: r.reason }; turnEnded = true; break; }
@@ -148,6 +147,19 @@ export class GameHost {
     }
     this.afterChange(turnEnded);
     return { ok: true };
+  }
+
+  /** 아이템: 내 차례 아이템과, 남의 차례에 끼어드는 아이템(차례 시작 직후엔 못 씀) */
+  item(seat, a) {
+    const g = this.game, it = ITEMS[a.item];
+    if (it && it.when === 'theirs' && g.turn !== seat) {
+      const wait = this.turnStartedAt + INTERRUPT_GRACE_MS - Date.now();
+      if (wait > 0) return { ok: false, error: `상대 차례가 시작되고 조금 뒤에 쓸 수 있어요 (${Math.ceil(wait / 1000)}초 남음).` };
+    }
+    const r = useItem(g, seat, a.item, { target: a.target, give: a.give, color: a.color, num: a.num, timed: !!this.deadline });
+    if (r.halve) this.runTimer(Math.floor((this.deadline - Date.now()) / 2));
+    this.afterChange(!!r.turnEnded);   // 실패해도(숫자·색 바꾸기 헛걸음) 이번 차례 사용 여부가 바뀔 수 있다
+    return r;
   }
 
   /** 이모지 반응: 차례와 무관, 자리마다 1.5초에 한 번 */
@@ -182,7 +194,10 @@ export class GameHost {
   // ---------- 턴 진행 ----------
   afterChange(newTurn = false) {
     const g = this.game;
-    if (newTurn) this.armTimer();
+    if (newTurn) {
+      this.turnStartedAt = Date.now() + (g.turnNo === 0 ? FIRST_TURN_DELAY : g.event && g.event.from === g.turnNo ? EVENT_TURN_DELAY : 0);
+      this.armTimer();
+    }
     this.broadcastState();
     if (g.phase !== 'playing') { this.clearTimer(); return; }
     const p = current(g);
@@ -207,7 +222,11 @@ export class GameHost {
     const g = this.game;
     const limit = this.turnLimit;
     if (!limit || current(g).type === 'cpu') { this.deadline = null; return; }
-    const ms = limit * 1000 + (g.event && g.event.from === g.turnNo ? EVENT_TURN_DELAY : 0);   // 이벤트 룰렛 보는 시간만큼 더 줌
+    this.runTimer(limit * 1000 + (g.event && g.event.from === g.turnNo ? EVENT_TURN_DELAY : 0));   // 이벤트 룰렛 보는 시간만큼 더 줌
+  }
+  /** 지금 차례가 ms 뒤에 끝나게(시간 도둑도 이걸로 줄인다) */
+  runTimer(ms) {
+    this.clearTimer();
     this.deadline = Date.now() + ms;
     const seat = this.game.turn;
     this._timer = this.setTimeout(() => {

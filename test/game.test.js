@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createGame, current, moveTiles, endTurn, drawTile, resetTurn, runCpuTurn, undoMove, useItem, checkTurn, lapsToEvent, wheelPick } from '../js/game.js';
+import { createGame, current, moveTiles, endTurn, drawTile, resetTurn, runCpuTurn, undoMove, useItem, checkTurn, lapsToEvent, wheelPick, ITEMS } from '../js/game.js';
 
 const seeded = (s => () => (s = (s * 16807) % 2147483647) / 2147483647)(42);
 
@@ -109,6 +109,7 @@ function itemGame(extra = {}) {
   g.players[0].rack = [T('red', 1, 1001), T('red', 2, 1002), T('blue', 9, 1003)];
   g.players[1].rack = [T('black', 5, 2001), JK(2002)];
   g.snapshot.rack = g.players[0].rack.slice();
+  for (const p of g.players) p.items = [];   // 무작위로 받은 방패·반사가 끼지 않게 테스트마다 직접 쥐여 준다
   return g;
 }
 
@@ -252,14 +253,136 @@ test('아이템: 시작 2개와 선물로 받는 아이템은 서로 겹치지 �
   }
 });
 
-test('아이템: 처음 받는 개수를 정할 수 있고(1~4), 4개면 종류마다 하나씩', () => {
+test('아이템: 처음 받는 개수를 정할 수 있고(1~4), 종류를 다 가지면 더 못 받는다', () => {
   for (const n of [1, 3, 4]) {
     const g = createGame([{ name: 'A' }, { name: 'B' }], Math.random, { items: true, itemCount: n });
     for (const p of g.players) { assert.equal(p.items.length, n); assert.equal(new Set(p.items).size, n); }
   }
   const g = createGame([{ name: 'A' }, { name: 'B' }], Math.random, { items: true, itemCount: 4, events: true, eventEvery: 3, eventKinds: ['item'] });
+  g.players[0].items = g.itemKeys.slice();
   for (let k = 0; k < 6; k++) drawTile(g);
   assert.deepEqual(g.event.results, ['item', 'item']);
-  for (const p of g.players) assert.equal(p.items.length, 4);   // 이미 다 있으면 더 못 받음
+  assert.equal(g.players[0].items.length, g.itemKeys.length);   // 이미 다 있으면 더 못 받음
+  assert.equal(g.players[1].items.length, 5);
+});
+
+// ---------- 끼어들기·막기·함정 아이템 ----------
+test('끼어들기 아이템: 상대 차례에만, 한 차례에 한 번만, 컴퓨터 차례엔 못 씀', () => {
+  const g = itemGame(); g.players[0].items = ['stop']; g.players[1].items = ['fog', 'freeze'];
+  assert.equal(useItem(g, 0, 'stop').ok, false);   // 내 차례엔 못 씀
+  assert.ok(useItem(g, 1, 'fog').ok);
+  assert.equal(g.itemEvent.fx, 'fog'); assert.equal(g.itemEvent.target, 0);
+  assert.equal(useItem(g, 1, 'freeze').ok, false);   // 이번 차례엔 이미 끼어듦
+  assert.deepEqual(g.players[1].items, ['freeze']);
+  const c = createGame([{ name: 'A' }, { name: 'C', type: 'cpu' }], Math.random, { items: true, first: 1 });
+  c.players[0].items = ['stop'];
+  assert.equal(useItem(c, 0, 'stop').ok, false);
+  assert.deepEqual(c.players[0].items, ['stop']);
+});
+
+test('강제 종료: 놓은 타일은 손으로 돌아가고 차례가 넘어간다', () => {
+  const g = itemGame(); g.players[1].items = ['stop'];
+  moveTiles(g, [1001], { kind: 'new' });
+  const r = useItem(g, 1, 'stop');
+  assert.ok(r.ok && r.turnEnded);
+  assert.equal(g.turn, 1); assert.equal(g.table.length, 0); assert.equal(g.players[0].rack.length, 3);
+  assert.ok(g.lastTurn.stopped); assert.equal(g.turnNo, 1);
+  assert.equal(g.interrupted, false);   // 새 차례라 다시 끼어들 수 있음
+});
+
+test('훼방: 바꾼 게 없으면 못 쓰고(아이템 남음), 바꿨으면 처음대로 되돌리고 차례는 그대로', () => {
+  const g = itemGame(); g.players[1].items = ['meddle'];
+  assert.equal(useItem(g, 1, 'meddle').ok, false);
+  assert.deepEqual(g.players[1].items, ['meddle']); assert.equal(g.interrupted, false);
+  moveTiles(g, [1001, 1002], { kind: 'new' });
+  assert.ok(useItem(g, 1, 'meddle').ok);
+  assert.equal(g.turn, 0); assert.equal(g.table.length, 0); assert.equal(g.players[0].rack.length, 3);
+});
+
+test('시간 도둑: 제한시간이 걸려 있을 때만 쓰고, 그런 판에만 나온다', () => {
+  const g = itemGame(); g.players[1].items = ['time'];
+  assert.equal(useItem(g, 1, 'time').ok, false);
+  assert.ok(useItem(g, 1, 'time', { timed: true }).halve);
+  for (let i = 0; i < 50; i++) {
+    const n = createGame([{ name: 'A' }, { name: 'B' }], Math.random, { items: true, itemCount: 4 });
+    assert.ok(!n.itemKeys.includes('time') && n.players.every(p => !p.items.includes('time')));
+  }
+  assert.ok(createGame([{ name: 'A' }, { name: 'B' }], Math.random, { items: true, timed: true }).itemKeys.includes('time'));
+});
+
+test('얼리기: 지금 손에 있는 타일 2장을 얼리고, 한 수 취소 기록은 지우고, 다음 차례엔 풀린다', () => {
+  const g = itemGame(); g.players[1].items = ['freeze'];
+  moveTiles(g, [1003], { kind: 'new' });
+  assert.ok(useItem(g, 1, 'freeze').ok);
+  assert.deepEqual(g.frozen.slice().sort(), [1001, 1002]);
+  assert.equal(g.history.length, 0);
+  assert.ok(g.itemEvent.notes[0].includes('빨강 1'));
+  drawTile(g); assert.deepEqual(g.frozen, []);
+});
+
+test('방패·반사: 상대 아이템을 막고 하나씩 쓴다(반사 먼저, 쓴 사람이 1장 먹음)', () => {
+  const g = itemGame(); g.players[0].items = ['peek', 'joker']; g.players[1].items = ['shield', 'mirror'];
+  const pool = g.pool.length;
+  assert.ok(useItem(g, 0, 'joker').ok);
+  assert.deepEqual(g.players[1].items, ['shield']); assert.deepEqual(g.players[0].items, ['peek']);
+  assert.ok(g.players[1].rack.some(t => t.joker));   // 조커는 안 뺏김
+  assert.equal(g.players[0].rack.length, 4); assert.equal(g.snapshot.rack.length, 4); assert.equal(g.pool.length, pool - 1);
+  assert.ok(g.itemEvent.text.includes('반사'));
+  drawTile(g); drawTile(g);   // A, B 한 번씩 뽑고 다시 A
+  assert.ok(useItem(g, 0, 'peek').ok);
+  assert.ok(!g.peek); assert.deepEqual(g.players[1].items, []);
+  const h = itemGame(); h.players[1].items = ['stop']; h.players[0].items = ['shield'];
+  assert.ok(useItem(h, 1, 'stop').ok);   // 끼어들기도 막고, 이번 차례 끼어들기 기회는 쓴 것
+  assert.equal(h.turn, 0); assert.deepEqual(h.players[0].items, []); assert.ok(h.interrupted);
+});
+
+test('함정: 상대가 다음 차례에 못 내고 뽑으면 2장 더, 내면 사라지고, 깔 때는 몰래 썼다고만 보인다', () => {
+  const g = itemGame(); g.players[0].items = ['trap'];
+  assert.ok(useItem(g, 0, 'trap').ok);
+  assert.ok(g.itemEvent.text.includes('몰래')); assert.ok(!g.log.some(l => l.includes('함정')));
+  assert.ok(g.itemEvent.notes[0].includes('2장'));
+  drawTile(g);   // A 차례 끝
+  const n = g.players[1].rack.length, pool = g.pool.length;
+  drawTile(g);   // B가 못 내고 뽑음
+  assert.equal(g.players[1].rack.length, n + 3); assert.equal(g.pool.length, pool - 3);
+  assert.equal(g.itemEvent.fx, 'trap'); assert.equal(g.itemEvent.target, 1);
+  assert.deepEqual(g.players[1].traps, []);
+
+  const p = itemGame(); p.players[0].items = ['trap'];
+  useItem(p, 0, 'trap'); drawTile(p);
+  p.players[1].rack = [T('red', 10, 3010), T('red', 11, 3011), T('red', 12, 3012), T('black', 1, 3013)];
+  p.snapshot.rack = p.players[1].rack.slice();
+  moveTiles(p, [3010, 3011, 3012], { kind: 'new' });
+  assert.ok(endTurn(p).ok);   // 냈으니 함정은 사라짐
+  drawTile(p);
+  const m = p.players[1].rack.length;
+  drawTile(p);
+  assert.equal(p.players[1].rack.length, m + 1);
+
+  const s = itemGame(); s.players[0].items = ['trap']; s.players[1].items = ['shield'];
+  useItem(s, 0, 'trap'); drawTile(s);
+  const k = s.players[1].rack.length;
+  drawTile(s);
+  assert.equal(s.players[1].rack.length, k + 1); assert.deepEqual(s.players[1].items, []);
+  assert.ok(s.itemEvent.text.includes('막았어요'));
+});
+
+test('아이템을 아무렇게나 써도 타일은 늘 106장이고 겹치지 않는다', () => {
+  const keys = Object.keys(ITEMS);
+  for (let r = 0; r < 200; r++) {
+    const g = createGame([{ name: 'A' }, { name: 'B' }], Math.random, { items: true, timed: true });
+    for (const p of g.players) p.items = keys.slice();
+    for (let i = 0; i < 30 && g.phase === 'playing'; i++) {
+      const cur = g.turn, k = keys[Math.floor(Math.random() * keys.length)];
+      if (Math.random() < 0.3 && g.players[cur].rack.length > 1) moveTiles(g, [g.players[cur].rack[0].id], { kind: 'new' });
+      const who = ITEMS[k].when === 'theirs' ? 1 - cur : cur;
+      const give = g.players[who].rack[0];
+      useItem(g, who, k, { give: give && give.id, color: 'red', num: 1 + Math.floor(Math.random() * 13), timed: true });
+      if (g.turn === cur) drawTile(g);
+      assert.equal(tileCount(g), 106);
+      const ids = [...g.pool, ...g.table.flat(), ...g.players.flatMap(p => p.rack)].map(t => t.id);
+      assert.equal(new Set(ids).size, ids.length);
+    }
+  }
 });
 

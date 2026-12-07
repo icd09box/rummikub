@@ -275,6 +275,7 @@ function localDispatch(a) {
 }
 
 function dispatch(a) {
+  if (a.type === 'move' && a.to.kind !== 'rack' && view && (view.frozen || []).some(id => a.ids.includes(id))) return flash('🧊 언 타일은 이번 차례에 못 내요.');
   suggestIds.clear();
   if (a.type === 'move') a.splitGaps = true;
   if (a.type === 'move' && a.to.kind !== 'rack') { lastMoved = new Set(a.ids); lastMovedAt = Date.now(); }
@@ -325,8 +326,19 @@ function showFunEvents(v, rk) {
   if (v.itemEvent && v.itemEvent.id > funSeen.item) {
     funSeen.item = v.itemEvent.id;
     showToast(v.itemEvent.text, v.itemEvent.note);
+    if (v.itemEvent.fx && v.itemEvent.target === v.seat) itemFx(v.itemEvent.fx);
   }
   if (v.peek && v.peek.id > funSeen.peek) { funSeen.peek = v.peek.id; showPeek(v.peek); }
+}
+/** 내가 당한 끼어들기 아이템: 안개는 바닥을 잠깐 가리고, 나머지는 화면 흔들기 */
+const FOG_MS = 8000;
+let fogTimer = null;
+function itemFx(fx) {
+  if (fx === 'fog') {
+    document.body.classList.add('fog');
+    clearTimeout(fogTimer); fogTimer = setTimeout(() => document.body.classList.remove('fog'), FOG_MS);
+  } else { document.body.classList.add('shake'); setTimeout(() => document.body.classList.remove('shake'), 600); }
+  try { navigator.vibrate && navigator.vibrate([80, 40, 80]); } catch {}
 }
 function showToast(head, body) {
   const el = document.createElement('div'); el.className = 'reaction chat event';
@@ -358,14 +370,19 @@ function renderItems(v, myTurn) {
   const bar = $('itemBar');
   bar.classList.toggle('hidden', !v.itemsOn);
   if (!v.itemsOn) { bar.innerHTML = ''; return; }
+  const cur = v.players[v.turn];
+  const can = { mine: myTurn && !v.itemUsed, theirs: !myTurn && v.phase === 'playing' && cur && cur.type !== 'cpu' && !v.interrupted, auto: true };
   bar.innerHTML = v.items.length
-    ? v.items.map((k, i) => `<button class="mini item" data-item="${k}" data-i="${i}" title="${esc(ITEMS[k].desc)}" ${myTurn && !v.itemUsed ? '' : 'disabled'}>${ITEMS[k].icon}<span class="nm"> ${ITEMS[k].name}</span></button>`).join('')
+    ? v.items.map((k, i) => `<button class="mini item ${ITEMS[k].when}" data-item="${k}" data-i="${i}" title="${esc(ITEMS[k].desc)}" ${can[ITEMS[k].when] ? '' : 'disabled'}>${ITEMS[k].icon}<span class="nm"> ${ITEMS[k].name}</span></button>`).join('')
     : '<span class="muted small">아이템 없음</span>';
   bar.querySelectorAll('[data-item]').forEach(b => b.addEventListener('click', () => useItemClick(b.dataset.item)));
 }
 function useItemClick(key) {
-  const v = view;
-  if (!v || v.seat !== v.turn) return flash('아이템은 내 차례에만 쓸 수 있어요.');
+  const v = view, it = ITEMS[key];
+  if (!v) return;
+  if (it.when === 'auto') return flash(`${it.icon} ${it.name}: ${it.desc}`);
+  if (it.when === 'theirs') return v.seat === v.turn ? flash(`${it.icon} ${it.name}은(는) 상대 차례에 써요.`) : dispatch({ type: 'item', item: key });
+  if (v.seat !== v.turn) return flash('아이템은 내 차례에만 쓸 수 있어요.');
   if (v.itemUsed) return flash('아이템은 한 차례에 하나만 쓸 수 있어요.');
   const rackIds = new Set(v.rack.map(t => t.id));
   const mine = [...selected].filter(id => rackIds.has(id));
@@ -373,7 +390,7 @@ function useItemClick(key) {
   const others = v.players.map((p, i) => i).filter(i => i !== v.seat);
   const withTarget = extra => others.length === 1 ? send({ ...extra, target: others[0] })
     : showChooser(`${ITEMS[key].icon} 누구에게 쓸까요?`, `<div class="choices">${others.map(i => `<button data-pick="${i}">${esc(v.players[i].name)} <small>${v.players[i].count}장</small></button>`).join('')}</div>`, t => send({ ...extra, target: Number(t) }));
-  if (key === 'peek' || key === 'joker') return withTarget({});
+  if (key === 'peek' || key === 'joker' || key === 'trap') return withTarget({});
   if (mine.length !== 1) return flash(key === 'swap' ? '🔄 줄 타일 1장을 먼저 눌러 고른 뒤 다시 누르세요.' : '🎨 바꿀 내 타일 1장을 먼저 눌러 고른 뒤 다시 누르세요.');
   if (key === 'swap') return withTarget({ give: mine[0] });
   const give = v.rack.find(t => t.id === mine[0]);
@@ -737,7 +754,7 @@ function render(cpuView = false) {
     if (lt.placed.length) {
       const names = lt.placed.map(tileName).join(', ');
       banner.innerHTML = `<b>${esc(lt.name)}</b>이(가) 방금 냄: <span class="lt-tiles">${esc(names)}</span> (${lt.placed.length}장)${lt.meldValue != null ? ` · 처음 30점 내기 ${lt.meldValue}점` : ''}${lt.rearranged ? ' · 바닥 묶음도 다시 짬' : ''}`;
-    } else banner.innerHTML = `<b>${esc(lt.name)}</b>이(가) ${lt.drew ? '못 내서 한 장 뽑음' : '넘김'}`;
+    } else banner.innerHTML = `<b>${esc(lt.name)}</b>이(가) ${lt.stopped ? '강제 종료로 차례를 넘김' : lt.drew ? '못 내서 한 장 뽑음' : '넘김'}`;
   } else banner.textContent = '다른 사람이 낸 수가 여기 보여요';   // 줄이 생겼다 없어지면 바닥·버튼 위치가 흔들려서 늘 켜 둔다
   banner.classList.toggle('empty', !(lt && lt.seat !== v.seat));
   banner.classList.remove('hidden');
@@ -778,8 +795,10 @@ function render(cpuView = false) {
   const free = !cpuView && prefs.zones;
   rackZoned = free;
   rack.classList.toggle('free', free);
+  const frozen = new Set(myTurn ? v.frozen || [] : []);
   const mkTile = t => {
     const el = tileEl(t, { hidden: cpuView, draggable: !cpuView });   // 남의 차례에도 내 타일 정리 가능
+    if (frozen.has(t.id)) el.classList.add('frozen');
     // dblclick은 첫 클릭의 render()로 타일이 새로 그려지면 안 와서, 같은 타일 연속 클릭으로 판단
     if (!cpuView) el.addEventListener('click', () => {
       const now = Date.now();

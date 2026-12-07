@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { GameHost, IN_GAME, AWAY_WAIT_MS } from '../js/host.js';
+import { GameHost, IN_GAME, AWAY_WAIT_MS, INTERRUPT_GRACE_MS } from '../js/host.js';
 
 const seeded = (s => () => (s = (s * 16807) % 2147483647) / 2147483647)(7);
 function mkHost() {
@@ -192,6 +192,34 @@ test('아이템 개수: 1~4만 받고 게임에 넘긴다, 목록 밖은 끔', (
   h.setItems(1); assert.ok(h.start(seeded));
   assert.equal(h.game.itemsOn, true);
   assert.deepEqual(h.game.players.map(p => p.items.length), [1, 1]);
+});
+
+test('끼어들기 아이템: 차례 시작 5초 뒤부터, 시간 도둑은 남은 시간 절반, 언 타일은 못 내고, 강제 종료는 새 차례 타이머', () => {
+  const { h, timers, sent } = mkHost();
+  h.addHuman('A', 'host'); h.addHuman('B', 'tb'); h.setTurnLimit(60); h.setItems(2); h.start(seeded);
+  const g = h.game;
+  g.players[0].items = []; g.players[1].items = ['time', 'freeze', 'stop'];
+  const r0 = h.applyAction(1, { type: 'item', item: 'time' });
+  assert.equal(r0.ok, false); assert.ok(r0.error.includes('초 남음'));   // 첫 차례 룰렛 + 5초 전
+  h.turnStartedAt = Date.now() - INTERRUPT_GRACE_MS;
+  const before = h.deadline - Date.now();
+  assert.ok(h.applyAction(1, { type: 'item', item: 'time' }).ok);
+  assert.ok(Math.abs(timers.at(-1).ms - before / 2) < 50);
+  assert.ok(Math.abs(sent.filter(x => x.msg.t === 'state' && x.seat === 0).at(-1).msg.view.remaining - before / 2) < 50);
+
+  h.applyAction(0, { type: 'draw' }); h.applyAction(1, { type: 'draw' });
+  h.turnStartedAt = 0;
+  assert.ok(h.applyAction(1, { type: 'item', item: 'freeze' }).ok);
+  const [ice] = g.frozen, warm = g.players[0].rack.find(t => !g.frozen.includes(t.id));
+  assert.equal(h.applyAction(0, { type: 'move', ids: [ice], to: { kind: 'new' } }).ok, false);
+  assert.ok(h.applyAction(0, { type: 'move', ids: [warm.id], to: { kind: 'new' } }).ok);
+  assert.equal(sent.filter(x => x.msg.t === 'state' && x.seat === 0).at(-1).msg.view.frozen.length, 2);
+
+  h.applyAction(0, { type: 'draw' }); h.applyAction(1, { type: 'draw' });
+  h.turnStartedAt = 0;
+  assert.ok(h.applyAction(1, { type: 'item', item: 'stop' }).ok);
+  assert.equal(g.turn, 1); assert.ok(Math.abs(h.deadline - Date.now() - 60000) < 50);
+  assert.ok(h.turnStartedAt > Date.now() - 50);
 });
 
 test('제한시간: 30·60·120 말고도 10~600초를 직접 정할 수 있고, 범위 밖은 제한 없음', () => {

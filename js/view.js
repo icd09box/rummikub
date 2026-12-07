@@ -32,7 +32,9 @@ export function buildView(g, seat, extra = {}) {
     itemsOn: !!g.itemsOn,
     items: me ? (me.items || []) : [],
     itemUsed: !!g.itemUsed,
-    itemEvent: g.itemEvent ? { id: g.itemEvent.id, seat: g.itemEvent.seat, text: g.itemEvent.text, note: g.itemEvent.notes[seat] || null } : null,
+    itemEvent: g.itemEvent ? { id: g.itemEvent.id, seat: g.itemEvent.seat, text: g.itemEvent.text, note: g.itemEvent.notes[seat] || null, fx: g.itemEvent.fx || null, target: g.itemEvent.target ?? null } : null,
+    interrupted: !!g.interrupted,
+    frozen: g.frozen || [],
     peek: g.peek && g.peek.seat === seat ? g.peek : null,   // 엿본 내용은 쓴 사람에게만
     eventsOn: !!g.eventsOn,
     eventEvery: g.eventsOn ? g.eventEvery : 0,
