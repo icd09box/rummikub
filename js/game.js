@@ -16,11 +16,11 @@ export const ITEMS = {
   joker: { icon: '🃏', name: '조커 뺏기', desc: '상대 조커를 가져와요. 없으면 내가 2장 먹어요' },
   change: { icon: '🎨', name: '숫자·색 바꾸기', desc: '내 타일 1장을 원하는 타일로 바꿔요(더미에 남아 있을 때만)' },
 };
-export const MAX_ITEMS = 3;
 const ITEM_KEYS = Object.keys(ITEMS);
-/** 이미 가진 것과 겹치지 않는 아이템 하나(MAX_ITEMS < 종류 수라 늘 남는다) */
+export const MAX_ITEMS = ITEM_KEYS.length;   // 서로 다른 것만 가지니 종류 수가 곧 최대
+/** 이미 가진 것과 겹치지 않는 아이템 하나(가진 게 MAX_ITEMS보다 적을 때만 부른다) */
 const randItem = (rng, have = []) => { const left = ITEM_KEYS.filter(k => !have.includes(k)); return left[Math.floor(rng() * left.length)]; };
-const startItems = rng => { const a = randItem(rng); return [a, randItem(rng, [a])]; };
+const startItems = (rng, count) => { const got = []; while (got.length < count) got.push(randItem(rng, got)); return got; };
 
 export const EVENTS = {
   draw1: { icon: '🃏', name: '다 같이 1장', desc: '모두 한 장씩 뽑았어요' },
@@ -51,7 +51,7 @@ export function createGame(playerDefs, rng = Math.random, opts = {}) {
     type: d.type === 'cpu' ? 'cpu' : 'human',
     level: d.level === 'hard' ? 'hard' : 'normal',   // 컴퓨터 난이도
     wins: d.wins || 0,                                // 누적 승수
-    items: opts.items && d.type !== 'cpu' ? startItems(rng) : [],   // 컴퓨터는 아이템을 안 쓴다
+    items: opts.items && d.type !== 'cpu' ? startItems(rng, opts.itemCount || 2) : [],   // 컴퓨터는 아이템을 안 쓴다
     rack: pool.splice(0, Math.min(opts.handSize || HAND_SIZE, maxHandSize(playerDefs.length))),
     hasMelded: false,
     score: 0,

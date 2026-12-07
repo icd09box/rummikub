@@ -184,6 +184,16 @@ test('끊긴 사람 차례는 2분 기다렸다가 대신 뽑고, 그 사이 돌
   assert.ok(t2.some(t => t.ms === 30000));
 });
 
+test('아이템 개수: 1~4만 받고 게임에 넘긴다, 목록 밖은 끔', () => {
+  const { h, sent } = mkHost(); h.addHuman('A', 'host'); h.addHuman('B', 'tb');
+  h.setItems(3);
+  assert.equal(sent.filter(x => x.msg.t === 'lobby').at(-1).msg.items, 3);
+  h.setItems(7); assert.equal(h.items, 0);
+  h.setItems(1); assert.ok(h.start(seeded));
+  assert.equal(h.game.itemsOn, true);
+  assert.deepEqual(h.game.players.map(p => p.items.length), [1, 1]);
+});
+
 test('제한시간: 30·60·120 말고도 10~600초를 직접 정할 수 있고, 범위 밖은 제한 없음', () => {
   const { h, sent } = mkHost(); h.addHuman('A', 'host');
   h.setTurnLimit(45); assert.equal(h.turnLimit, 45);

@@ -142,7 +142,7 @@ export class HostSession {
   removeSeat(i) { const s = this.host.seats[i]; const c = s && this.conns.get(s.token); if (c) c.close(); this.host.removeSeat(i); }
   setTurnLimit(s) { this.host.setTurnLimit(s); }
   setHandSize(n) { this.host.setHandSize(n); }
-  setItems(on) { this.host.setItems(on); }
+  setItems(n) { this.host.setItems(n); }
   setEvents(n) { this.host.setEvents(n); }
   start(randomFirst = false) { return this.host.start(undefined, randomFirst); }
   rematch(randomFirst = false) { return this.host.rematch(undefined, randomFirst); }

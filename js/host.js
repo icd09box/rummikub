@@ -1,11 +1,12 @@
 // 방장(호스트) 로직: 자리 배정, 행동 검증·적용, 각 참가자 시점 view 전송. 네트워크 구현에 독립.
 import { createGame, current, moveTiles, endTurn, drawTile, resetTurn, undoMove, runCpuTurn, useItem, EVENT_GAPS } from './game.js';
 import { buildView } from './view.js';
-export const FIRST_TURN_DELAY = 3800;   // 판 시작 룰렛(약 3.5초)이 끝난 뒤 컴퓨터가 움직이게
+export const FIRST_TURN_DELAY = 5200;   // 판 시작·이벤트 룰렛(약 5초)이 끝난 뒤 컴퓨터가 움직이게
 
 export const TURN_LIMIT_RANGE = [10, 600];   // 직접 입력할 수 있는 한 차례 제한시간(초). 0은 제한 없음
 export const HAND_SIZES = [7, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30];   // 처음 받는 타일 수. 인원이 많으면 maxHandSize로 줄여서 나눠 준다
 export const CHAT_MAX = 80;
+export const ITEM_COUNTS = [1, 2, 3, 4];   // 아이템 모드에서 처음 받는 개수
 export const AWAY_WAIT_MS = 2 * 60 * 1000;   // 제한시간이 없을 때 끊긴 사람 차례를 대신 넘기기까지 기다리는 시간
 export const IN_GAME = -2;   // addHuman 반환값: 게임 중이라 새 사람은 못 들어옴
 export const EMOJIS = ['👍', '👏', '😂', '🤣', '😊', '😍', '😎', '🤔', '😮', '😱', '😭', '😡', '🥲', '🤯', '😴', '👀', '🔥', '💯', '🎉', '❤️', '💪', '🙏', '🤝', '⏰'];
@@ -23,7 +24,7 @@ export class GameHost {
     this.game = null;
     this.turnLimit = 0;    // 초, 0 = 없음
     this.handSize = 14;
-    this.items = false;    // 아이템 모드
+    this.items = 0;        // 아이템: 처음 받는 개수(0이면 끔)
     this.events = 0;   // 이벤트 룰렛: 몇 바퀴마다(0이면 끔)
     this.chatLog = [];     // { id, seat, name, text, at } 최근 50개
     this.chatSeq = 0;
@@ -42,7 +43,7 @@ export class GameHost {
   /** serialize()한 상태로 되살림. 타이머·CPU 차례는 다시 돈다. */
   restore(data) {
     this.seats = data.seats.map(s => ({ ...s, connected: s.type === 'cpu' || s.token === 'host' }));
-    this.turnLimit = data.turnLimit || 0; this.handSize = data.handSize || 14; this.items = !!data.items; this.events = EVENT_GAPS.includes(data.events) ? data.events : 0; this.round = data.round || 0;
+    this.turnLimit = data.turnLimit || 0; this.handSize = data.handSize || 14; this.items = ITEM_COUNTS.includes(data.items) ? data.items : 0; this.events = EVENT_GAPS.includes(data.events) ? data.events : 0; this.round = data.round || 0;
     this.game = data.game || null;
     if (this.game) this.game.players.forEach((p, i) => { p.connected = this.seats[i].connected; });
     if (this.game && this.game.phase === 'playing') this.afterChange(true); else if (this.game) this.broadcastState(); else this.broadcastLobby();
@@ -76,7 +77,7 @@ export class GameHost {
     this.seats.splice(idx, 1); this.broadcastLobby();
   }
   setTurnLimit(sec) { const s = Math.round(Number(sec)); this.turnLimit = s >= TURN_LIMIT_RANGE[0] && s <= TURN_LIMIT_RANGE[1] ? s : 0; this.broadcastLobby(); }
-  setItems(on) { if (this.game) return; this.items = !!on; this.broadcastLobby(); }
+  setItems(n) { if (this.game) return; this.items = ITEM_COUNTS.includes(n) ? n : 0; this.broadcastLobby(); }
   setEvents(n) { if (this.game) return; this.events = EVENT_GAPS.includes(n) ? n : 0; this.broadcastLobby(); }
   setHandSize(n) { if (this.game) return; this.handSize = HAND_SIZES.includes(n) ? n : 14; this.broadcastLobby(); }
   lobbyState() {
@@ -89,7 +90,7 @@ export class GameHost {
     if (!this.canStart()) return false;
     const totals = this._totals || [];
     const first = randomFirst ? Math.floor(Math.random() * this.seats.length) : 0;
-    this.game = createGame(this.seats.map((s, i) => ({ name: s.name, type: s.type, level: s.level, total: totals[i] || 0, wins: s.wins || 0 })), rng, { round: this.round + 1, first, handSize: this.handSize, items: this.items, events: this.events > 0, eventEvery: this.events });
+    this.game = createGame(this.seats.map((s, i) => ({ name: s.name, type: s.type, level: s.level, total: totals[i] || 0, wins: s.wins || 0 })), rng, { round: this.round + 1, first, handSize: this.handSize, items: this.items > 0, itemCount: this.items, events: this.events > 0, eventEvery: this.events });
     this.game.players.forEach((p, i) => { p.connected = this.seats[i].connected; });
     this.afterChange(true);
     return true;
@@ -205,7 +206,7 @@ export class GameHost {
     const lightning = g.event && g.event.kind === 'lightning';
     const limit = lightning ? (this.turnLimit ? Math.min(this.turnLimit, 30) : 30) : this.turnLimit;
     if (!limit || current(g).type === 'cpu') { this.deadline = null; return; }
-    const ms = limit * 1000 + (g.event && g.event.from === g.turnNo ? 4000 : 0);   // 이벤트 룰렛 보는 시간만큼 더 줌
+    const ms = limit * 1000 + (g.event && g.event.from === g.turnNo ? 5500 : 0);   // 이벤트 룰렛 보는 시간만큼 더 줌
     this.deadline = Date.now() + ms;
     const seat = this.game.turn;
     this._timer = this.setTimeout(() => {

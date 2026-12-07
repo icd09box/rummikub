@@ -403,10 +403,32 @@ body.light .hero-tiles .tile, body.light .tile { box-shadow: 0 1px 3px rgba(0,0,
 /* 판 시작 룰렛 */
 .roulette .modal-box { text-align: center; max-width: 360px; }
 .roulette h3 { margin: 0 0 14px; }
-.roulette .picks { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
-.roulette .pick { padding: 10px 14px; border-radius: 10px; background: var(--panel2); font-weight: 700; transition: transform .08s, background .08s; }
-.roulette .pick.on { background: var(--accent); color: var(--accent-text); transform: scale(1.08); }
-.roulette .result { margin: 14px 0 0; font-size: 16px; min-height: 1.4em; }
+.roulette .modal-box { overflow: visible; }
+.modal.roulette { background: rgba(0,0,0,.8); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }   /* 뒤 화면의 차례·이벤트 표시로 결과가 미리 보이지 않게 */
+.wheel { position: relative; width: min(270px, 72vw); aspect-ratio: 1; margin: 6px auto 0; }
+.wheel .rim { position: absolute; inset: 0; width: 100%; height: 100%; filter: drop-shadow(0 6px 14px rgba(0,0,0,.45)); }
+.wheel .rim-ring { fill: #b8860b; stroke: #f5c542; stroke-width: 3; }
+.wheel .bulb { fill: #fff6c8; animation: bulb .5s steps(1) infinite; }
+.wheel .bulb.odd { animation-delay: .25s; }
+.wheel.done .bulb { animation-duration: .14s; }
+@keyframes bulb { 50% { fill: #6b5617; } }
+.wheel .disc { position: absolute; inset: 5.77%; will-change: transform; }
+.wheel .disc svg { width: 100%; height: 100%; display: block; }
+.wheel .seg path { stroke: rgba(255,255,255,.55); stroke-width: .8; transition: opacity .3s; }
+.wheel .seg text { fill: #fff; font-weight: 800; text-anchor: middle; dominant-baseline: middle; paint-order: stroke; stroke: rgba(0,0,0,.35); stroke-width: 1.6; }
+.wheel.done .seg:not(.win) { opacity: .35; }
+.wheel.done .seg.win path { stroke: #fff; stroke-width: 3; }
+.wheel .hub { position: absolute; left: 50%; top: 50%; width: 17%; aspect-ratio: 1; transform: translate(-50%, -50%); border-radius: 50%; background: radial-gradient(circle at 35% 30%, #ffe680, #b8860b); box-shadow: 0 2px 8px rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; font-size: 20px; }
+.wheel .pointer { position: absolute; left: 50%; top: -4px; width: 26px; height: 32px; margin-left: -13px; background: linear-gradient(#fff3b0, #e0a800); clip-path: polygon(0 0, 100% 0, 50% 100%); transform-origin: 50% 0; filter: drop-shadow(0 2px 2px rgba(0,0,0,.5)); z-index: 2; }
+.wheel .pointer.flick { animation: flick .12s ease-out; }
+@keyframes flick { 40% { transform: rotate(-22deg); } }
+.wheel.done .pointer { animation: winbob .5s ease-in-out 2; }
+@keyframes winbob { 50% { transform: translateY(-6px); } }
+.wheel .confetti { position: absolute; left: 50%; top: 50%; width: 8px; height: 12px; margin: -6px 0 0 -4px; border-radius: 2px; pointer-events: none; animation: confetti 1.2s cubic-bezier(.15,.7,.3,1) forwards; }
+@keyframes confetti { 0% { transform: translate(0, 0) rotate(0); opacity: 1; } 100% { transform: translate(var(--x), var(--y)) rotate(var(--r)); opacity: 0; } }
+.roulette .result.pop { animation: pop .45s cubic-bezier(.2,1.6,.4,1); }
+@keyframes pop { 0% { transform: scale(.5); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
+.roulette .result { margin: 14px 0 0; font-size: 18px; min-height: 2.6em; }
 .roulette .result b { color: var(--accent); }
 .roulette .result small { color: var(--muted); font-size: 13px; }
 /* 아이템 */
