@@ -35,10 +35,9 @@ export function buildView(g, seat, extra = {}) {
     itemEvent: g.itemEvent ? { id: g.itemEvent.id, seat: g.itemEvent.seat, text: g.itemEvent.text, note: g.itemEvent.notes[seat] || null } : null,
     peek: g.peek && g.peek.seat === seat ? g.peek : null,   // 엿본 내용은 쓴 사람에게만
     eventsOn: !!g.eventsOn,
-    eventKinds: g.eventsOn ? g.eventKinds : [],
     eventEvery: g.eventsOn ? g.eventEvery : 0,
     eventIn: g.eventsOn ? lapsToEvent(g) : 0,
-    event: g.event ? { id: g.event.id, kind: g.event.kind, from: g.event.from, until: g.event.until, left: g.event.until - g.turnNo, note: (g.event.notes || {})[seat] || null } : null,
+    event: g.event ? { id: g.event.id, from: g.event.from, layout: g.event.layout, angle: g.event.angle, results: g.event.results, note: g.event.notes[seat] || null, peek: g.event.peeks[seat] || null } : null,
     ...extra,
   };
 }

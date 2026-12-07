@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createGame, current, moveTiles, endTurn, drawTile, resetTurn, runCpuTurn, undoMove, useItem, checkTurn, lapsToEvent } from '../js/game.js';
+import { createGame, current, moveTiles, endTurn, drawTile, resetTurn, runCpuTurn, undoMove, useItem, checkTurn, lapsToEvent, wheelPick } from '../js/game.js';
 
 const seeded = (s => () => (s = (s * 16807) % 2147483647) / 2147483647)(42);
 
@@ -162,58 +162,92 @@ test('숫자·색 바꾸기: 더미에 있으면 맞바꾸고, 없으면 이번 
   assert.equal(g.pool.length, 2); assert.deepEqual(g.players[0].items, []);
 });
 
-test('이벤트 룰렛: 3바퀴마다 한 바퀴 동안만, 뽑기 2배·자유 바퀴·얼음 바퀴 적용', () => {
-  const g = createGame([{ name: 'A' }, { name: 'B' }], Math.random, { events: true, eventEvery: 3, eventKinds: ['draw2'] });
+const tileCount = g => g.pool.length + g.table.flat().length + g.players.reduce((n, p) => n + p.rack.length, 0);
+/** 칸이 하나뿐인 돌림판으로 2명이 3바퀴(6차례) 뽑은 뒤 이벤트를 맞는다 */
+function wheelGame(kind, prep) {
+  const g = createGame([{ name: 'A' }, { name: 'B' }], Math.random, { items: true, events: true, eventEvery: 3, eventKinds: [kind] });
+  if (prep) prep(g);
   for (let i = 0; i < 5; i++) drawTile(g);
-  assert.equal(g.event, null);
-  drawTile(g);   // 6번째 차례가 끝나면(2명 × 3바퀴) 이벤트 시작
-  assert.equal(g.event.kind, 'draw2');
-  const before = current(g).rack.length; drawTile(g);
-  assert.equal(g.players[0].rack.length, before + 2);
-  drawTile(g);   // 한 바퀴 끝 → 다음 advance에서 사라짐
-  assert.equal(g.event, null);
+  const before = g.players.map(p => p.rack.length);
+  drawTile(g);
+  before[1] += 1;   // 6번째 차례에 B가 뽑은 한 장
+  return { g, before };
+}
 
-  const f = createGame([{ name: 'A' }, { name: 'B' }], Math.random);
-  const p = current(f); p.rack = [T('red', 1, 1), T('red', 2, 2), T('red', 3, 3), T('blue', 9, 4)]; f.snapshot.rack = p.rack.slice();
-  moveTiles(f, [1, 2, 3], { kind: 'new' });
-  assert.equal(checkTurn(f).ok, false);            // 6점이라 평소엔 안 됨
-  f.event = { id: 1, kind: 'free', from: 0, until: 2, notes: {} };
-  assert.equal(checkTurn(f).ok, true);
-  assert.ok(endTurn(f).ok); assert.ok(f.players[0].hasMelded);
-
-  const ice = createGame([{ name: 'A' }, { name: 'B' }], Math.random);
-  const q = current(ice); q.hasMelded = true;
-  ice.table = [[T('red', 5, 11), T('red', 6, 12), T('red', 7, 13), T('red', 8, 14)]];
-  q.rack = [T('blue', 8, 21), T('black', 8, 22), T('red', 9, 23)];
-  ice.snapshot = { table: ice.table.map(s => s.slice()), rack: q.rack.slice() };
-  moveTiles(ice, [14, 21, 22], { kind: 'new' });   // 바닥의 빨강 8을 떼어 8 세 장 묶음
-  assert.equal(checkTurn(ice).ok, true);           // 평소엔 됨
-  ice.event = { id: 1, kind: 'ice', from: 0, until: 2, notes: {} };
-  assert.equal(checkTurn(ice).ok, false);          // 얼음 바퀴엔 바닥 묶음을 다시 짤 수 없음
-  resetTurn(ice); moveTiles(ice, [23], { kind: 'set', index: 0 });
-  assert.equal(checkTurn(ice).ok, true);           // 붙이기는 됨
+test('이벤트 돌림판: 정한 바퀴마다 한 번, 바늘마다 가리킨 칸을 받고 타일 수는 늘 106장', () => {
+  const { g, before } = wheelGame('miss');
+  assert.ok(g.event); assert.deepEqual(g.event.results, ['miss', 'miss']);
+  assert.deepEqual(g.players.map(p => p.rack.length), before);
+  // 바늘 i는 i*360/명수 - angle 자리의 칸
+  const layout = ['jackpot', 'miss', 'draw1', 'bust'];
+  assert.equal(wheelPick(layout, 0), 'jackpot'); assert.equal(wheelPick(layout, 360 * 1 / 8 + 1), 'miss');
+  assert.equal(wheelPick(layout, -1), 'bust');
+  for (let r = 0; r < 150; r++) {
+    const h = createGame([{ name: 'A' }, { name: 'B', type: 'cpu' }], Math.random, { items: true, events: true, eventEvery: 3 });
+    for (let i = 0; i < 40 && h.phase === 'playing'; i++) {
+      drawTile(h);
+      if (h.event && h.event.from === h.turnNo) assert.deepEqual(h.event.results, h.players.map((_, k) => wheelPick(h.event.layout, k * 180 - h.event.angle)));
+      assert.equal(tileCount(h), 106);
+      const ids = [...h.pool, ...h.players.flatMap(p => p.rack)].map(t => t.id);
+      assert.equal(new Set(ids).size, ids.length);
+      assert.ok(h.players.every(p => p.rack.length > 0));
+    }
+  }
 });
 
-test('이벤트 간격: 정한 바퀴마다 돌고, 남은 바퀴·남은 차례를 셀 수 있다', () => {
-  const g = createGame([{ name: 'A' }, { name: 'B' }], Math.random, { events: true, eventEvery: 5, eventKinds: ['peace'] });
+test('이벤트 칸: 대박·버리기·먹기·쪽박', () => {
+  // 조커를 전부 더미 맨 뒤로(앞에서 뽑는 6번 사이에 안 나오게)
+  const jokersToPool = g => { const js = [...g.pool, ...g.players.flatMap(p => p.rack)].filter(t => t.joker); for (const p of g.players) p.rack = p.rack.filter(t => !t.joker); g.pool = g.pool.filter(t => !t.joker).concat(js); };
+  const j = wheelGame('jackpot', jokersToPool);
+  assert.ok(j.g.players.every(p => p.rack.some(t => t.joker)));
+  assert.deepEqual(j.g.players.map(p => p.rack.length), j.before.map(n => n + 1));
+  const j2 = wheelGame('jackpot', g => { const js = g.pool.filter(t => t.joker); g.pool = g.pool.filter(t => !t.joker); g.players[0].rack.push(...js); });
+  assert.deepEqual(j2.g.players.map(p => p.rack.length), j2.before.map(n => n - 3));   // 더미에 조커가 없으면 3장 버리기
+  const d = wheelGame('dump2');
+  assert.deepEqual(d.g.players.map(p => p.rack.length), d.before.map(n => n - 2));
+  for (const [kind, k] of [['draw1', 1], ['draw2', 2], ['bust', 5]]) {
+    const w = wheelGame(kind);
+    assert.deepEqual(w.g.players.map(p => p.rack.length), w.before.map(n => n + k), kind);
+    assert.equal(tileCount(w.g), 106);
+  }
+});
+
+test('이벤트 칸: 넘기기·바꾸기·엿보기·아이템·쉬기', () => {
+  const gv = wheelGame('give1');   // 둘 다 한 장씩 넘겨 수는 그대로
+  assert.deepEqual(gv.g.players.map(p => p.rack.length), gv.before);
+  assert.ok(gv.g.event.notes[0].includes('넘겼어요'));
+  const sw = wheelGame('swap1');
+  assert.deepEqual(sw.g.players.map(p => p.rack.length), sw.before);
+  const pk = wheelGame('peek');
+  assert.equal(pk.g.event.peeks[0][0].name, 'B'); assert.equal(pk.g.event.peeks[0][0].tiles.length, pk.g.players[1].rack.length);
+  const it = wheelGame('item');
+  assert.ok(it.g.players.every(p => p.items.length === 3 && new Set(p.items).size === 3));
+  const sk = wheelGame('skip');   // 둘 다 쉬면 한 바퀴 돌아 다시 A 차례, 쉬기 표시는 지워진다
+  assert.equal(sk.g.turn, 0); assert.ok(sk.g.players.every(p => !p.skipNext));
+  assert.equal(sk.g.log.filter(l => l.includes('쉬어 감')).length, 2);
+  const one = createGame([{ name: 'A' }, { name: 'B' }], Math.random, { events: true, eventEvery: 3, eventKinds: ['skip'] });
+  for (let i = 0; i < 6; i++) drawTile(one);
+  assert.equal(one.event.results.length, 2); assert.equal(one.turnNo, 6);
+});
+
+test('이벤트 간격: 정한 바퀴마다 돌고, 남은 바퀴를 셀 수 있다', () => {
+  const g = createGame([{ name: 'A' }, { name: 'B' }], Math.random, { events: true, eventEvery: 5, eventKinds: ['miss'] });
   assert.equal(lapsToEvent(g), 5);
   drawTile(g); assert.equal(lapsToEvent(g), 5);   // 같은 바퀴 안에선 그대로
   drawTile(g); assert.equal(lapsToEvent(g), 4);
   for (let i = 0; i < 7; i++) drawTile(g);
   assert.equal(lapsToEvent(g), 1); assert.equal(g.event, null);
-  drawTile(g);   // 10번째 차례(2명 × 5바퀴)가 끝나면 시작
-  assert.equal(g.event.kind, 'peace');
-  assert.equal(g.event.until - g.turnNo, 2);
-  drawTile(g); assert.equal(g.event.until - g.turnNo, 1);
-  drawTile(g); assert.equal(g.event, null); assert.equal(lapsToEvent(g), 4);
+  drawTile(g);   // 10번째 차례(2명 × 5바퀴)가 끝나면 돈다
+  assert.equal(g.event.from, 10); assert.equal(lapsToEvent(g), 5);
+  drawTile(g); drawTile(g); assert.equal(lapsToEvent(g), 4);
 });
 
 test('아이템: 시작 2개와 선물로 받는 아이템은 서로 겹치지 않는다', () => {
   for (let i = 0; i < 200; i++) {
-    const g = createGame([{ name: 'A' }, { name: 'B' }], Math.random, { items: true, events: true, eventEvery: 3, eventKinds: ['gift'] });
+    const g = createGame([{ name: 'A' }, { name: 'B' }], Math.random, { items: true, events: true, eventEvery: 3, eventKinds: ['item'] });
     for (const p of g.players) assert.equal(new Set(p.items).size, 2, p.items.join(','));
     for (let k = 0; k < 6; k++) drawTile(g);
-    assert.equal(g.event.kind, 'gift');
+    assert.deepEqual(g.event.results, ['item', 'item']);
     for (const p of g.players) { assert.equal(p.items.length, 3); assert.equal(new Set(p.items).size, 3, p.items.join(',')); }
   }
 });
@@ -223,18 +257,9 @@ test('아이템: 처음 받는 개수를 정할 수 있고(1~4), 4개면 종류�
     const g = createGame([{ name: 'A' }, { name: 'B' }], Math.random, { items: true, itemCount: n });
     for (const p of g.players) { assert.equal(p.items.length, n); assert.equal(new Set(p.items).size, n); }
   }
-  const g = createGame([{ name: 'A' }, { name: 'B' }], Math.random, { items: true, itemCount: 4, events: true, eventEvery: 3, eventKinds: ['gift'] });
+  const g = createGame([{ name: 'A' }, { name: 'B' }], Math.random, { items: true, itemCount: 4, events: true, eventEvery: 3, eventKinds: ['item'] });
   for (let k = 0; k < 6; k++) drawTile(g);
-  assert.equal(g.event.kind, 'gift');
+  assert.deepEqual(g.event.results, ['item', 'item']);
   for (const p of g.players) assert.equal(p.items.length, 4);   // 이미 다 있으면 더 못 받음
 });
 
-test('이벤트: 한 장씩 넘기기는 개수를 유지하며 다음 사람에게 넘긴다', () => {
-  const g = createGame([{ name: 'A' }, { name: 'B' }, { name: 'C' }], Math.random, { events: true, eventEvery: 3, eventKinds: ['pass1'] });
-  const total = () => g.players.map(p => p.rack.length);
-  const before = total();
-  for (let i = 0; i < 9; i++) drawTile(g);
-  assert.equal(g.event.kind, 'pass1');
-  assert.deepEqual(total().map((n, i) => n - before[i]), [3, 3, 3]);   // 각자 3번 뽑음, 넘기기로 수는 그대로
-  assert.ok(g.event.notes[0] && g.event.notes[2]);
-});

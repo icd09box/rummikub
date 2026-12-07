@@ -1,7 +1,8 @@
 // 방장(호스트) 로직: 자리 배정, 행동 검증·적용, 각 참가자 시점 view 전송. 네트워크 구현에 독립.
 import { createGame, current, moveTiles, endTurn, drawTile, resetTurn, undoMove, runCpuTurn, useItem, EVENT_GAPS } from './game.js';
 import { buildView } from './view.js';
-export const FIRST_TURN_DELAY = 5200;   // 판 시작·이벤트 룰렛(약 5초)이 끝난 뒤 컴퓨터가 움직이게
+export const FIRST_TURN_DELAY = 5000;   // 판 시작 룰렛(약 4.5초)이 끝난 뒤 컴퓨터가 움직이게
+export const EVENT_TURN_DELAY = 7000;   // 이벤트 돌림판(결과 보기까지 약 6.5초)
 
 export const TURN_LIMIT_RANGE = [10, 600];   // 직접 입력할 수 있는 한 차례 제한시간(초). 0은 제한 없음
 export const HAND_SIZES = [7, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30];   // 처음 받는 타일 수. 인원이 많으면 maxHandSize로 줄여서 나눠 준다
@@ -186,8 +187,9 @@ export class GameHost {
     if (g.phase !== 'playing') { this.clearTimer(); return; }
     const p = current(g);
     if (newTurn && p.type === 'cpu') {
-      const roulette = g.turnNo === 0 || (g.event && g.event.from === g.turnNo);   // 판 시작·이벤트 룰렛이 도는 중이면 끝날 때까지 기다림
-      this.setTimeout(() => { if (g.phase === 'playing' && current(g) === p) { runCpuTurn(g); this.afterChange(true); } }, roulette ? FIRST_TURN_DELAY : 800);
+      // 판 시작·이벤트 룰렛이 도는 중이면 끝날 때까지 기다림
+      const wait = g.turnNo === 0 ? FIRST_TURN_DELAY : g.event && g.event.from === g.turnNo ? EVENT_TURN_DELAY : 800;
+      this.setTimeout(() => { if (g.phase === 'playing' && current(g) === p) { runCpuTurn(g); this.afterChange(true); } }, wait);
     } else if (newTurn && p.connected === false) this.awayDraw();
   }
   /** 끊긴 사람 차례: 폰에서 잠깐 다른 앱을 봐도 차례가 날아가지 않게 기다리다가, 그래도 안 오면 대신 뽑는다. 제한시간이 있으면 그 타이머에 맡긴다 */
@@ -203,10 +205,9 @@ export class GameHost {
   armTimer() {
     this.clearTimer();
     const g = this.game;
-    const lightning = g.event && g.event.kind === 'lightning';
-    const limit = lightning ? (this.turnLimit ? Math.min(this.turnLimit, 30) : 30) : this.turnLimit;
+    const limit = this.turnLimit;
     if (!limit || current(g).type === 'cpu') { this.deadline = null; return; }
-    const ms = limit * 1000 + (g.event && g.event.from === g.turnNo ? 5500 : 0);   // 이벤트 룰렛 보는 시간만큼 더 줌
+    const ms = limit * 1000 + (g.event && g.event.from === g.turnNo ? EVENT_TURN_DELAY : 0);   // 이벤트 룰렛 보는 시간만큼 더 줌
     this.deadline = Date.now() + ms;
     const seat = this.game.turn;
     this._timer = this.setTimeout(() => {

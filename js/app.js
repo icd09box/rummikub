@@ -306,10 +306,20 @@ function showFunEvents(v, rk) {
   }
   if (v.event && v.event.id > funSeen.event) {
     funSeen.event = v.event.id;
-    const kinds = v.eventKinds.length ? v.eventKinds : [v.event.kind];
-    const e = EVENTS[v.event.kind];
-    showRoulette(kinds.map(k => ({ icon: EVENTS[k].icon, text: EVENTS[k].name })), kinds.indexOf(v.event.kind), () => { if (v.event.note) showToast('🔁', v.event.note); }, {
-      title: '이벤트 룰렛!', result: `<b>${esc(e.icon + ' ' + e.name)}</b><br><small>${esc(e.desc)}</small>`, hold: 2200,
+    const ev = v.event, mine = ev.results[v.seat];
+    const who = v.players.map((p, i) => (i === v.seat ? '나' : p.name.replace(/ \(어려움\)$/, '')));
+    spinWheel({
+      title: '이벤트 룰렛!',
+      segs: ev.layout.map(k => ({ icon: EVENTS[k].icon, text: EVENTS[k].label, color: EVENTS[k].color, size: EVENTS[k].w })),
+      pointers: who.map(label => ({ label })),
+      finalAngle: ev.angle,
+      result: ev.results.map((k, i) => `<div class="wl ${EVENTS[k].tone}">${esc(who[i])}: <b>${esc(EVENTS[k].icon + ' ' + EVENTS[k].name)}</b></div>`).join(''),
+      hold: 3000,
+      done: () => {
+        if (mine && ev.note) showToast(`${EVENTS[mine].icon} ${EVENTS[mine].name}`, ev.note);
+        if (ev.peek) showReveal(ev.peek);
+        if (mine === 'bust' || mine === 'draw2') { document.body.classList.add('shake'); setTimeout(() => document.body.classList.remove('shake'), 600); }
+      },
     });
   }
   if (v.itemEvent && v.itemEvent.id > funSeen.item) {
@@ -373,74 +383,98 @@ function useItemClick(key) {
 }
 let rouletteShownFor = null;
 /** 이름들을 돌아가며 밝히다가 first에서 멈춘다. 끝나면(또는 누르면) done */
-const WHEEL_COLORS = ['#d33', '#2466d6', '#e68a1a', '#2f8f3a', '#8a2be2', '#222', '#c2185b', '#00897b'];
+const WHEEL_COLORS = ['#d33', '#2466d6', '#e68a1a', '#2f8f3a'];
+/** 누가 먼저 할지: 이름을 되풀이해 8칸 남짓 돌림판(같은 사람은 같은 색)을 돌려 first에서 멈춘다 */
+function showRoulette(names, first, done = () => {}) {
+  const short = names.map(x => x.replace(/ \(어려움\)$/, ''));
+  const rep = Math.ceil(8 / short.length);
+  const segs = Array.from({ length: short.length * rep }, (_, i) => ({ who: i % short.length, text: short[i % short.length], color: WHEEL_COLORS[i % short.length], size: 1 }));
+  const picks = segs.map((s, i) => (s.who === first ? i : -1)).filter(i => i >= 0);
+  const t = picks[Math.floor(Math.random() * picks.length)], step = 360 / segs.length;
+  const theta = (t + 0.2 + Math.random() * 0.6) * step;   // 칸 가장자리는 피해서
+  spinWheel({ title: '누가 먼저 할까요?', segs, pointers: [{}], finalAngle: (360 - theta) % 360, result: `<b>${esc(short[first])}</b>부터 시작!`, hold: 1300, done });
+}
 /** 돌림판: 살짝 감았다가 빠르게 돌고, 칸을 넘을 때마다 바늘이 튀며 딸깍, 조금 지나쳤다 되돌아와 멈춘 뒤 꽃가루.
- *  items: 이름 문자열 또는 { icon, text }. first: 당첨 칸 번호 */
-function showRoulette(items, first, done = () => {}, opts = {}) {
-  const labels = items.map(x => (typeof x === 'string' ? { text: x.replace(/ \(어려움\)$/, '') } : x));
-  // 칸이 2~4개뿐이면 밋밋해서 되풀이해 8칸 남짓으로 채운다(같은 사람은 같은 색)
-  const rep = labels.length >= 6 ? 1 : Math.ceil(8 / labels.length);
-  const segs = Array.from({ length: labels.length * rep }, (_, i) => i % labels.length);
-  const n = segs.length, step = 360 / n, R = 92;
-  const choices = segs.map((s, i) => (s === first ? i : -1)).filter(i => i >= 0);
-  const target = choices[Math.floor(Math.random() * choices.length)];
+ *  segs [{ icon?, text, color, size }] 칸 크기 비율, pointers [{ label? }] 둘레에 고르게(첫 바늘이 위),
+ *  finalAngle 0~360: 멈췄을 때 원판이 돈 각도(바늘 i가 가리키는 칸 = i*360/바늘 수 - finalAngle 위치의 칸) */
+function spinWheel({ title, segs, pointers, finalAngle, result, hold = 1300, done = () => {} }) {
+  const total = segs.reduce((s, x) => s + x.size, 0);
+  let acc = 0;
+  const arcs = segs.map(x => { const a0 = acc / total * 360; acc += x.size; return { ...x, a0, a1: acc / total * 360 }; });
+  const segAt = th => { th = ((th % 360) + 360) % 360; const i = arcs.findIndex(s => th < s.a1); return i < 0 ? arcs.length - 1 : i; };
+  const phis = pointers.map((_, i) => i * 360 / pointers.length);
+  const R = 92;
   const pt = (a, r) => `${(r * Math.sin(a * Math.PI / 180)).toFixed(2)} ${(-r * Math.cos(a * Math.PI / 180)).toFixed(2)}`;
-  const chord = r => 2 * r * Math.sin(Math.min(step, 120) / 2 * Math.PI / 180);
-  const wedges = segs.map((s, i) => {
-    const a0 = i * step, lab = labels[s], len = Math.max(2, [...lab.text].length);
-    const ty = lab.icon ? -52 : -60, fs = Math.max(6.5, Math.min(13, chord(-ty) * 0.9 / len));
-    return `<g class="seg" data-i="${i}"><path d="M0 0L${pt(a0, R)}A${R} ${R} 0 0 1 ${pt(a0 + step, R)}Z" fill="${WHEEL_COLORS[s % WHEEL_COLORS.length]}"/>`
-      + `<g transform="rotate(${(a0 + step / 2).toFixed(2)})">${lab.icon ? `<text y="-74" font-size="15">${esc(lab.icon)}</text>` : ''}<text y="${ty}" font-size="${fs.toFixed(1)}">${esc(lab.text)}</text></g></g>`;
+  const wedges = arcs.map((s, i) => {
+    const span = s.a1 - s.a0, mid = s.a0 + span / 2, len = Math.max(2, [...s.text].length);
+    const half = r => r * Math.sin(Math.min(span, 90) / 2 * Math.PI / 180);
+    // 칸이 좁아도 읽히게 글자는 바깥에서 가운데 쪽으로 세로로 쓴다
+    const fs = Math.max(6, Math.min(12, 40 / len, half(50) * 1.5));
+    return `<g class="seg" data-i="${i}"><path d="M0 0L${pt(s.a0, R)}A${R} ${R} 0 ${span > 180 ? 1 : 0} 1 ${pt(s.a1, R)}Z" fill="${s.color}"/>`
+      + `<g transform="rotate(${mid.toFixed(2)})">${s.icon ? `<text y="-80" font-size="${Math.min(13, half(80) * 1.6).toFixed(1)}">${esc(s.icon)}</text>` : ''}`
+      + `<text transform="translate(0 ${s.icon ? -48 : -54}) rotate(90)" font-size="${fs.toFixed(1)}">${esc(s.text)}</text></g></g>`;
   }).join('');
-  const bulbs = Array.from({ length: 20 }, (_, i) => `<circle class="bulb${i % 2 ? ' odd' : ''}" r="2.6" cx="${pt(i * 18, 97.5).split(' ')[0]}" cy="${pt(i * 18, 97.5).split(' ')[1]}"/>`).join('');
+  const bulbs = Array.from({ length: 20 }, (_, i) => { const [x, y] = pt(i * 18, 97.5).split(' '); return `<circle class="bulb${i % 2 ? ' odd' : ''}" r="2.6" cx="${x}" cy="${y}"/>`; }).join('');
+  const ptrs = pointers.map((p, i) => `<div class="ptr" style="transform:rotate(${phis[i]}deg)"><div class="pointer"></div>${p.label ? `<span class="ptr-tag" style="transform:translateX(-50%) rotate(${-phis[i]}deg)">${esc(p.label)}</span>` : ''}</div>`).join('');
   const box = document.createElement('div'); box.className = 'modal roulette';
-  box.innerHTML = `<div class="modal-box"><h3>${esc(opts.title || '누가 먼저 할까요?')}</h3>
-    <div class="wheel"><svg class="rim" viewBox="-104 -104 208 208"><circle r="102" class="rim-ring"/>${bulbs}</svg>
-    <div class="disc"><svg viewBox="-92 -92 184 184"><circle r="92" fill="#14110a"/>${wedges}</svg></div><div class="hub">🎲</div><div class="pointer"></div></div>
-    <p class="result">&nbsp;</p></div>`;
+  box.innerHTML = `<div class="modal-box"><h3>${esc(title)}</h3>
+    <div class="wheel${pointers.length > 1 ? ' multi' : ''}"><svg class="rim" viewBox="-104 -104 208 208"><circle r="102" class="rim-ring"/>${bulbs}</svg>
+    <div class="disc"><svg viewBox="-92 -92 184 184"><circle r="92" fill="#14110a"/>${wedges}</svg></div><div class="hub">🎲</div>${ptrs}</div>
+    <div class="result">&nbsp;</div></div>`;
   document.body.appendChild(box);
-  const wheel = box.querySelector('.wheel'), disc = box.querySelector('.disc'), pointer = box.querySelector('.pointer');
+  const wheel = box.querySelector('.wheel'), disc = box.querySelector('.disc'), ptrEls = [...box.querySelectorAll('.pointer')];
   let closed = false;
   const close = () => { if (closed) return; closed = true; box.remove(); done(); };
   box.addEventListener('click', close);
   const reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const wind = reduce ? 0 : 260, dur = reduce ? 900 : 2900, ov = 0.24 * step;
-  const finalA = 360 * (reduce ? 2 : 6) - (target + 0.5 + (Math.random() - 0.5) * 0.6) * step;   // 칸 가장자리는 피해서
+  const wind = reduce ? 0 : 260, dur = reduce ? 900 : 3000, ov = 7;
+  const end = 360 * (reduce ? 2 : 6) + finalAngle;
   const angleAt = ms => {
     if (ms < wind) return -10 * Math.sin(ms / wind * Math.PI / 2);   // 뒤로 살짝 감기
     const t = Math.min(1, (ms - wind) / dur), k = 0.86;
-    if (t < k) return -10 + (finalA + ov + 10) * (1 - (1 - t / k) ** 4);
-    return finalA + ov * (1 + Math.cos(Math.PI * (t - k) / (1 - k))) / 2;   // 조금 지나쳤다가 되돌아옴
+    if (t < k) return -10 + (end + ov + 10) * (1 - (1 - t / k) ** 4);
+    return end + ov * (1 + Math.cos(Math.PI * (t - k) / (1 - k))) / 2;   // 조금 지나쳤다가 되돌아옴
   };
-  const start = performance.now();
-  let lastSeg = null, lastTick = 0;
+  const start = performance.now(), last = phis.map(() => null);
+  let lastTick = 0;
   const frame = now => {
     if (closed) return;
     const ms = now - start, a = angleAt(ms);
     disc.style.transform = `rotate(${a}deg)`;
-    const seg = Math.floor(a / step);
-    if (lastSeg !== null && seg !== lastSeg && now - lastTick > 45) {
-      lastTick = now;
-      pointer.classList.remove('flick'); void pointer.offsetWidth; pointer.classList.add('flick');
-      beep(1500, 0.03, null, 0.08);
-    }
-    lastSeg = seg;
+    let crossed = false;
+    phis.forEach((phi, i) => {
+      const s = segAt(phi - a);
+      if (last[i] !== null && s !== last[i]) { crossed = true; ptrEls[i].classList.remove('flick'); void ptrEls[i].offsetWidth; ptrEls[i].classList.add('flick'); }
+      last[i] = s;
+    });
+    if (crossed && now - lastTick > 45) { lastTick = now; beep(1500, 0.03, null, 0.08); }
     if (ms < wind + dur) return requestAnimationFrame(frame);
-    const win = box.querySelector(`.seg[data-i="${target}"]`); win.parentNode.appendChild(win); win.classList.add('win');
+    const wins = new Set(phis.map(phi => segAt(phi - finalAngle)));
+    for (const i of wins) { const w = box.querySelector(`.seg[data-i="${i}"]`); w.parentNode.appendChild(w); w.classList.add('win'); }
     wheel.classList.add('done');
     const res = box.querySelector('.result');
-    res.innerHTML = opts.result || `<b>${esc(labels[first].text)}</b>부터 시작!`; res.classList.add('pop');
+    res.innerHTML = result; res.classList.add('pop');
     for (let i = 0; i < 36; i++) {
       const c = document.createElement('i'); c.className = 'confetti';
       const ang = Math.random() * Math.PI * 2, dist = 90 + Math.random() * 110;
-      c.style.cssText = `--x:${(Math.cos(ang) * dist).toFixed(0)}px;--y:${(Math.sin(ang) * dist + 60).toFixed(0)}px;--r:${Math.floor(Math.random() * 720 - 360)}deg;background:${WHEEL_COLORS[i % WHEEL_COLORS.length]};animation-delay:${(Math.random() * 0.12).toFixed(2)}s`;
+      c.style.cssText = `--x:${(Math.cos(ang) * dist).toFixed(0)}px;--y:${(Math.sin(ang) * dist + 60).toFixed(0)}px;--r:${Math.floor(Math.random() * 720 - 360)}deg;background:${['#d33', '#2466d6', '#e68a1a', '#2f8f3a', '#8a2be2', '#ffd54a'][i % 6]};animation-delay:${(Math.random() * 0.12).toFixed(2)}s`;
       wheel.appendChild(c);
     }
     beep(784, 0.35, 1046);
     try { navigator.vibrate && navigator.vibrate([40, 30, 80]); } catch {}
-    setTimeout(close, opts.hold || 1300);
+    setTimeout(close, hold);
   };
   requestAnimationFrame(frame);
+}
+/** 이벤트 돌림판 '엿보기' 결과: 상대들 손 타일을 잠깐 */
+function showReveal(groups) {
+  const box = document.createElement('div'); box.className = 'modal peek';
+  box.innerHTML = `<div class="modal-box"><h3>👀 상대 타일</h3>${groups.map(gr => `<p><b>${esc(gr.name)}</b> (${gr.tiles.length}장)</p><div class="pick-tiles">${sortRack(gr.tiles).map(t => `<span class="tile ${t.joker ? 'joker' : t.color}">${t.joker ? '☺' : t.num}</span>`).join('')}</div>`).join('')}<p class="muted small"><span class="left">6</span>초 뒤 닫혀요 (누르면 바로 닫힘)</p></div>`;
+  document.body.appendChild(box);
+  let n = 6;
+  const iv = setInterval(() => { n--; const l = box.querySelector('.left'); if (l) l.textContent = n; if (n <= 0) close(); }, 1000);
+  const close = () => { clearInterval(iv); box.remove(); };
+  box.addEventListener('click', close);
 }
 
 function tileEl(t, opts = {}) {
@@ -783,8 +817,7 @@ function render(cpuView = false) {
   $('poolCount').textContent = v.pool;
   const ei = $('eventInfo');
   ei.classList.toggle('hidden', !v.eventsOn || v.phase !== 'playing' || cpuView);
-  if (v.event) { const e = EVENTS[v.event.kind]; ei.textContent = `${e.icon} ${e.name} · ${v.event.left > 1 ? `${v.event.left}차례 남음` : '마지막 차례'}`; ei.title = e.desc; }
-  else if (v.eventsOn) { ei.textContent = v.eventIn > 1 ? `🎰 이벤트까지 ${v.eventIn}바퀴` : '🎰 이번 바퀴 끝나면 이벤트'; ei.title = `${v.eventEvery}바퀴마다 이벤트 룰렛이 돌아요(1바퀴 = 모두 한 번씩)`; }
+  if (v.eventsOn) { ei.textContent = v.eventIn > 1 ? `🎰 이벤트까지 ${v.eventIn}바퀴` : '🎰 이번 바퀴 끝나면 이벤트'; ei.title = `${v.eventEvery}바퀴마다 이벤트 룰렛이 돌아요(1바퀴 = 모두 한 번씩)`; }
   // 마지막 한 장 경고(사람마다 한 번)
   v.players.forEach((x, i) => {
     if (x.count === 1 && v.phase === 'playing' && !lastOneWarned.has(i) && i !== v.seat) {
@@ -799,7 +832,6 @@ function render(cpuView = false) {
   if (cpuView) $('status').textContent = '';
   else if (myTurn) $('status').textContent = '내 차례';
   else { const cur = v.players[v.turn]; $('status').textContent = cur && cur.type === 'cpu' ? `${cur.name.replace(/ \(어려움\)$/, '')} 생각 중…` : `${v.currentName} 차례${cur && !cur.connected ? ' · 끊김, 기다리는 중' : ''}`; }   // 좁은 상단바에 맞게 짧게
-  if (v.event && !cpuView) { const e = EVENTS[v.event.kind]; $('status').textContent += ` · ${e.icon}${e.name}`; $('status').title = e.desc; } else $('status').title = '';
   renderItems(v, myTurn && !cpuView);
 
   renderSelectionBar(myTurn);

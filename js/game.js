@@ -22,23 +22,36 @@ export const MAX_ITEMS = ITEM_KEYS.length;   // 서로 다른 것만 가지니 �
 const randItem = (rng, have = []) => { const left = ITEM_KEYS.filter(k => !have.includes(k)); return left[Math.floor(rng() * left.length)]; };
 const startItems = (rng, count) => { const got = []; while (got.length < count) got.push(randItem(rng, got)); return got; };
 
+// 이벤트 돌림판: 사람마다 바늘이 하나씩 있어 각자 가리킨 칸을 받는다. w = 칸 크기(클수록 잘 나옴), label = 돌림판에 쓰는 짧은 이름
 export const EVENTS = {
-  draw1: { icon: '🃏', name: '다 같이 1장', desc: '모두 한 장씩 뽑았어요' },
-  free: { icon: '🔓', name: '자유 바퀴', desc: '이번 바퀴엔 30점 조건 없이 내고 바닥도 고칠 수 있어요' },
-  draw2: { icon: '💸', name: '뽑기 2배', desc: '이번 바퀴에 못 내서 뽑으면 2장이에요' },
-  pass1: { icon: '🔁', name: '한 장씩 넘기기', desc: '모두 무작위 한 장을 다음 사람에게 넘겼어요' },
-  ice: { icon: '🧊', name: '얼음 바퀴', desc: '이번 바퀴엔 바닥 묶음을 다시 짤 수 없어요(새로 내기·붙이기만)' },
-  lightning: { icon: '⚡', name: '번개 바퀴', desc: '이번 바퀴는 한 차례 30초예요' },
-  gift: { icon: '🎁', name: '아이템 선물', desc: '모두 아이템을 하나씩 받았어요' },
-  peace: { icon: '😇', name: '평화', desc: '아무 일도 없어요' },
+  jackpot: { icon: '🃏', label: '대박 조커', name: '대박! 조커 받기', w: 1, tone: 'good', color: '#d4a017' },
+  dump3: { icon: '✨', label: '3장 버림', name: '3장 버리기', w: 1, tone: 'good', color: '#1b7a34' },
+  dump2: { icon: '🍀', label: '2장 버림', name: '2장 버리기', w: 2, tone: 'good', color: '#2f9e44' },
+  dump1: { icon: '👋', label: '1장 버림', name: '1장 버리기', w: 2, tone: 'good', color: '#52b04f' },
+  give1: { icon: '🎯', label: '1장 넘김', name: '상대에게 1장 넘기기', w: 2, tone: 'good', color: '#00897b' },
+  item: { icon: '🎁', label: '아이템', name: '아이템 하나 받기', w: 2, tone: 'good', color: '#8a2be2' },
+  peek: { icon: '👀', label: '엿보기', name: '상대 타일 엿보기', w: 2, tone: 'good', color: '#2466d6' },
+  swap1: { icon: '🔁', label: '1장 교환', name: '상대와 1장 바꾸기', w: 2, tone: 'mid', color: '#5c6bc0' },
+  miss: { icon: '😐', label: '꽝', name: '꽝', w: 3, tone: 'mid', color: '#707070' },
+  draw1: { icon: '📥', label: '+1장', name: '1장 먹기', w: 3, tone: 'bad', color: '#e68a1a' },
+  draw2: { icon: '📦', label: '+2장', name: '2장 먹기', w: 2, tone: 'bad', color: '#d9480f' },
+  skip: { icon: '💤', label: '한 번 쉼', name: '한 번 쉬기', w: 1, tone: 'bad', color: '#455a64' },
+  bust: { icon: '💀', label: '쪽박 +5', name: '쪽박! 5장 먹기', w: 1, tone: 'bad', color: '#1a1a1a' },
 };
 export const EVENT_GAPS = [3, 5, 7, 10];   // 방장이 고르는 이벤트 간격(몇 바퀴마다)
 export const EVENT_EVERY = 5;
-/** 이번 판에 나올 수 있는 이벤트(아이템이 꺼져 있으면 선물 빼기, 제한시간 없는 같은 기기 모드면 번개 빼기) */
-export function eventKinds({ items = false, timer = true } = {}) {
-  return Object.keys(EVENTS).filter(k => (k !== 'gift' || items) && (k !== 'lightning' || timer));
+/** 이번 판 돌림판에 올릴 칸(아이템이 꺼져 있으면 아이템 칸 빼기) */
+export function eventKinds({ items = false } = {}) {
+  return Object.keys(EVENTS).filter(k => k !== 'item' || items);
 }
-const eventIs = (g, kind) => !!(g.event && g.event.kind === kind);
+/** 돌림판에서 각도 theta(위쪽에서 시계 방향)에 있는 칸. 화면도 같은 계산으로 그려야 바늘이 같은 칸에 멈춘다 */
+export function wheelPick(layout, theta) {
+  const total = layout.reduce((s, k) => s + EVENTS[k].w, 0);
+  const th = ((theta % 360) + 360) % 360;
+  let acc = 0;
+  for (const k of layout) { acc += EVENTS[k].w; if (th < acc / total * 360) return k; }
+  return layout[layout.length - 1];
+}
 
 export function createGame(playerDefs, rng = Math.random, opts = {}) {
   if (playerDefs.length < MIN_PLAYERS || playerDefs.length > MAX_PLAYERS) {
@@ -70,7 +83,7 @@ export function createGame(playerDefs, rng = Math.random, opts = {}) {
     eventsOn: !!opts.events,
     eventEvery: opts.eventEvery || EVENT_EVERY,
     eventKinds: opts.eventKinds || eventKinds({ items: !!opts.items }),
-    event: null,     // { id, kind, from, until, notes }
+    event: null,     // 마지막 돌림판 { id, from, layout, angle, results, notes, peeks }
     seq: 0,          // 아이템·이벤트 알림 번호
   };
   beginTurn(g);
@@ -139,13 +152,8 @@ export function checkTurn(g) {
   const p = current(g);
   const r = validateTurn({
     tableBefore: g.snapshot.table, tableAfter: g.table,
-    rackBefore: g.snapshot.rack, rackAfter: p.rack, hasMelded: p.hasMelded || eventIs(g, 'free'),
+    rackBefore: g.snapshot.rack, rackAfter: p.rack, hasMelded: p.hasMelded,
   });
-  if (r.ok && eventIs(g, 'ice')) {
-    const rackIds = new Set(p.rack.map(t => t.id));
-    const placedIds = new Set(g.snapshot.rack.filter(t => !rackIds.has(t.id)).map(t => t.id));
-    if (rearrangedSetKeys(g.snapshot.table, g.table, placedIds).length) return { ok: false, reason: '🧊 얼음 바퀴: 이번 바퀴엔 바닥 묶음을 다시 짤 수 없어요. 새로 내거나 붙이기만 돼요.', placed: r.placed };
-  }
   return r;
 }
 
@@ -159,8 +167,7 @@ export function endTurn(g) {
   const names = placed.map(tileLabel).join(', ');
   const changedSets = rearrangedSetKeys(g.snapshot.table, g.table, placedIds);
   g.lastTurn = { seat: p.id, name: p.name, placed, meldValue: p.hasMelded ? null : r.meldValue, rearranged: changedSets.length > 0, changedSets, turnNo: ++g.turnNo };
-  if (!p.hasMelded && r.meldValue == null) { p.hasMelded = true; g.log.push(`${p.name} 자유 바퀴에 처음 냄: ${names}`); }
-  else if (!p.hasMelded) { p.hasMelded = true; g.log.push(`${p.name} 처음 30점 내기 성공 (${r.meldValue}점): ${names}`); }
+  if (!p.hasMelded) { p.hasMelded = true; g.log.push(`${p.name} 처음 30점 내기 성공 (${r.meldValue}점): ${names}`); }
   else g.log.push(`${p.name} 냄: ${names}`);
   if (p.rack.length === 0) return finish(g, p);
   advance(g);
@@ -172,8 +179,7 @@ export function drawTile(g) {
   const p = current(g);
   resetTurn(g);
   g.lastTurn = { seat: p.id, name: p.name, placed: [], drew: g.pool.length > 0, turnNo: ++g.turnNo };
-  const n = Math.min(eventIs(g, 'draw2') ? 2 : 1, g.pool.length);
-  if (n > 0) { p.rack.push(...g.pool.splice(0, n)); g.log.push(`${p.name} ${n}장 뽑음`); }
+  if (g.pool.length) { p.rack.push(g.pool.shift()); g.log.push(`${p.name} 1장 뽑음`); }
   else g.log.push(`${p.name} 넘김 (남은 타일 없음)`);
   if (g.pool.length === 0 && g.players.every(x => x._passedEmpty)) return finishByPenalty(g);
   if (g.pool.length === 0) p._passedEmpty = true;
@@ -192,29 +198,77 @@ function rearrangedSetKeys(before, after, placedIds) {
 function advance(g) {
   g.turn = (g.turn + 1) % g.players.length;
   if (g.eventsOn) rollEvent(g);
+  const p = current(g);
+  if (p.skipNext) { p.skipNext = false; g.log.push(`${p.name} 한 번 쉬어 감`); return advance(g); }
   beginTurn(g);
 }
 
-/** eventEvery 바퀴마다 이번 한 바퀴의 이벤트를 정한다(바퀴가 끝나면 사라짐) */
+/** eventEvery 바퀴마다 돌림판: 칸 순서를 섞고 한 번 돌려, 자리마다 둘레에 고르게 놓인 바늘이 가리킨 칸을 받는다(차례 시작 전이라 손을 바로 바꿔도 된다) */
 function rollEvent(g, rng = Math.random) {
   const n = g.players.length;
-  if (g.event && g.turnNo >= g.event.until) g.event = null;
-  if (g.turnNo === 0 || g.turnNo % (g.eventEvery * n) !== 0 || !g.eventKinds.length) return;
-  const kind = g.eventKinds[Math.floor(rng() * g.eventKinds.length)];
-  g.event = { id: ++g.seq, kind, from: g.turnNo, until: g.turnNo + n, notes: {} };
-  if (kind === 'draw1') g.players.forEach(pl => { if (g.pool.length) pl.rack.push(g.pool.shift()); });
-  if (kind === 'gift') g.players.forEach(pl => { if (pl.type !== 'cpu' && pl.items.length < MAX_ITEMS) pl.items.push(randItem(rng, pl.items)); });
-  if (kind === 'pass1') {
-    const picks = g.players.map(pl => pl.rack[Math.floor(rng() * pl.rack.length)]);
-    g.players.forEach((pl, i) => { pl.rack = pl.rack.filter(t => t !== picks[i]); });
-    g.players.forEach((pl, i) => {
-      const from = (i - 1 + n) % n, got = picks[from];
-      pl.rack.push(got);
-      g.event.notes[i] = `${tileLabel(picks[i])}을(를) 넘기고 ${tileLabel(got)}을(를) 받았어요.`;
-    });
+  // 쉬기로 차례를 건너뛰면 같은 turnNo로 다시 불리니 한 번만
+  if (g.turnNo === 0 || g.turnNo % (g.eventEvery * n) !== 0 || !g.eventKinds.length || (g.event && g.event.from === g.turnNo)) return;
+  const layout = shuffle(g.eventKinds, rng);
+  const angle = rng() * 360;
+  const results = g.players.map((_, i) => wheelPick(layout, i * 360 / n - angle));
+  const notes = {}, say = (seat, s) => (notes[seat] ||= []).push(s);
+  results.forEach((kind, i) => applyWheel(g, g.players[i], kind, say, rng));
+  const peeks = {};
+  results.forEach((kind, i) => { if (kind === 'peek') peeks[i] = g.players.filter((_, j) => j !== i).map(o => ({ name: o.name, tiles: o.rack.map(t => ({ ...t })) })); });
+  g.event = { id: ++g.seq, from: g.turnNo, layout, angle, results, notes: Object.fromEntries(Object.entries(notes).map(([k, v]) => [k, v.join(' ')])), peeks };
+  g.log.push(`🎰 이벤트: ${results.map((k, i) => `${g.players[i].name} ${EVENTS[k].icon} ${EVENTS[k].name}`).join(', ')}`);
+}
+const pickN = (arr, k, rng) => { const a = arr.slice(), out = []; while (out.length < k && a.length) out.push(a.splice(Math.floor(rng() * a.length), 1)[0]); return out; };
+function applyWheel(g, pl, kind, say, rng) {
+  const others = g.players.filter(x => x !== pl);
+  const other = () => others[Math.floor(rng() * others.length)];
+  // 이벤트만으로 이기지 않게 한 장은 남기고, 조커는 버리거나 넘기지 않는다
+  const dump = k => {
+    const out = pickN(pl.rack.filter(t => !t.joker), Math.min(k, pl.rack.length - 1), rng);
+    pl.rack = pl.rack.filter(t => !out.includes(t));
+    out.forEach(t => g.pool.splice(Math.floor(rng() * (g.pool.length + 1)), 0, t));
+    say(pl.id, out.length ? `${out.map(tileLabel).join(', ')}을(를) 버렸어요.` : '버릴 타일이 없어요.');
+  };
+  const draw = k => {
+    const got = g.pool.splice(0, k); pl.rack.push(...got);
+    say(pl.id, got.length ? `${got.map(tileLabel).join(', ')}을(를) 먹었어요.` : '더미가 비어 안 먹었어요.');
+  };
+  switch (kind) {
+    case 'jackpot': {
+      const j = g.pool.findIndex(t => t.joker);
+      if (j >= 0) { pl.rack.push(g.pool.splice(j, 1)[0]); say(pl.id, '조커를 받았어요!'); }
+      else { say(pl.id, '더미에 조커가 없어 대신 3장 버려요.'); dump(3); }
+      break;
+    }
+    case 'dump3': dump(3); break;
+    case 'dump2': dump(2); break;
+    case 'dump1': dump(1); break;
+    case 'give1': {
+      const to = other(), [t] = pickN(pl.rack.filter(x => !x.joker), pl.rack.length > 1 ? 1 : 0, rng);
+      if (!t) { say(pl.id, '넘길 타일이 없어요.'); break; }
+      pl.rack = pl.rack.filter(x => x !== t); to.rack.push(t);
+      say(pl.id, `${tileLabel(t)}을(를) ${to.name}에게 넘겼어요.`); say(to.id, `${pl.name}이(가) ${tileLabel(t)}을(를) 넘겼어요.`);
+      break;
+    }
+    case 'swap1': {
+      const to = other(), [a] = pickN(pl.rack.filter(x => !x.joker), 1, rng), [b] = pickN(to.rack.filter(x => !x.joker), 1, rng);
+      if (!a || !b) { say(pl.id, '바꿀 타일이 없어요.'); break; }
+      pl.rack = pl.rack.filter(x => x !== a).concat(b); to.rack = to.rack.filter(x => x !== b).concat(a);
+      say(pl.id, `${tileLabel(a)}을(를) 주고 ${to.name}의 ${tileLabel(b)}을(를) 받았어요.`); say(to.id, `${pl.name}이(가) ${tileLabel(b)}을(를) 가져가고 ${tileLabel(a)}을(를) 줬어요.`);
+      break;
+    }
+    case 'item':
+      if (pl.type === 'cpu') say(pl.id, '컴퓨터는 아이템을 안 써요.');
+      else if (pl.items.length >= MAX_ITEMS) say(pl.id, '아이템이 꽉 차 있어요.');
+      else { const it = randItem(rng, pl.items); pl.items.push(it); say(pl.id, `${ITEMS[it].icon} ${ITEMS[it].name}을(를) 받았어요.`); }
+      break;
+    case 'peek': say(pl.id, '상대 타일을 잠깐 볼 수 있어요.'); break;
+    case 'miss': say(pl.id, '아무 일도 없어요.'); break;
+    case 'draw1': draw(1); break;
+    case 'draw2': draw(2); break;
+    case 'bust': draw(5); break;
+    case 'skip': pl.skipNext = true; say(pl.id, '다음 차례를 한 번 쉬어요.'); break;
   }
-  const e = EVENTS[kind];
-  g.log.push(`이벤트 ${e.icon} ${e.name}: ${e.desc}`);
 }
 
 /** 다음 이벤트 룰렛까지 남은 바퀴(지금 바퀴 포함) */
