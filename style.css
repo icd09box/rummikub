@@ -367,6 +367,8 @@ body.is-dragging .chat-panel { pointer-events: none; opacity: .25; }   /* 타일
 .lobby-card #hostControls label { display: flex; align-items: center; gap: 8px; justify-content: space-between; margin: 0 0 10px; }
 #turnLimitCustom, #touchLimitCustom { width: 84px; flex: 0 0 auto; margin-top: 0; }
 .lobby-card .players .p .dev { padding: 1px 6px; margin-left: 4px; font-size: 14px; vertical-align: middle; }
+.lobby-card .players .p .split { margin-left: 6px; font-size: 13px; vertical-align: middle; }
+.lobby-card .players .p select.split { padding: 2px 4px; width: auto; }
 .lobby-card #hostControls select { width: auto; margin: 0; padding: 8px 30px 8px 12px; }
 .lobby-card .row { display: flex; gap: 8px; }
 .lobby-card .row button { flex: 1; padding: 13px; font-size: 15px; border-radius: 12px; }

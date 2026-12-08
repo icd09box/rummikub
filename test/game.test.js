@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createGame, current, moveTiles, endTurn, drawTile, resetTurn, runCpuTurn, undoMove, useItem, checkTurn, lapsToEvent, wheelPick, ITEMS } from '../js/game.js';
+import { buildView } from '../js/view.js';
 
 const seeded = (s => () => (s = (s * 16807) % 2147483647) / 2147483647)(42);
 
@@ -253,12 +254,12 @@ test('아이템: 시작 2개와 선물로 받는 아이템은 서로 겹치지 �
   }
 });
 
-test('아이템: 공격·방어 종류마다 처음 받는 개수를 정할 수 있고, 다 가지면 더 못 받는다', () => {
+test('아이템: 사람마다 공격·방어 처음 받는 개수를 따로 정할 수 있고, 다 가지면 더 못 받는다', () => {
   for (const [atk, def] of [[1, 0], [0, 3], [2, 2], [4, 4]]) {
-    const g = createGame([{ name: 'A' }, { name: 'B' }], Math.random, { items: true, itemCounts: { atk, def } });
-    for (const p of g.players) {
-      assert.equal(p.items.filter(k => ITEMS[k].side === 'atk').length, atk);
-      assert.equal(p.items.filter(k => ITEMS[k].side === 'def').length, def);
+    const g = createGame([{ name: 'A', itemCounts: { atk, def } }, { name: 'B', itemCounts: { atk: def, def: atk } }], Math.random, { items: true });
+    for (const [p, a, d] of [[g.players[0], atk, def], [g.players[1], def, atk]]) {
+      assert.equal(p.items.filter(k => ITEMS[k].side === 'atk').length, a);
+      assert.equal(p.items.filter(k => ITEMS[k].side === 'def').length, d);
       assert.equal(new Set(p.items).size, p.items.length);
     }
   }
@@ -308,7 +309,7 @@ test('시간 도둑: 제한시간이 걸려 있을 때만 쓰고, 그런 판에�
   assert.equal(useItem(g, 1, 'time').ok, false);
   assert.ok(useItem(g, 1, 'time', { timed: true }).halve);
   for (let i = 0; i < 50; i++) {
-    const n = createGame([{ name: 'A' }, { name: 'B' }], Math.random, { items: true, itemCounts: { atk: 4, def: 0 } });
+    const n = createGame([{ name: 'A', itemCounts: { atk: 4, def: 0 } }, { name: 'B', itemCounts: { atk: 4, def: 0 } }], Math.random, { items: true });
     assert.ok(!n.itemKeys.includes('time') && n.players.every(p => !p.items.includes('time')));
   }
   assert.ok(createGame([{ name: 'A' }, { name: 'B' }], Math.random, { items: true, timed: true }).itemKeys.includes('time'));
@@ -340,10 +341,12 @@ test('방패·반사: 상대 아이템을 막고 하나씩 쓴다(반사 먼저,
   assert.equal(h.turn, 0); assert.deepEqual(h.players[0].items, []); assert.ok(h.interrupted);
 });
 
-test('함정: 상대가 다음 차례에 못 내고 뽑으면 2장 더, 내면 사라지고, 깔 때는 몰래 썼다고만 보인다', () => {
+test('함정: 상대가 다음 차례에 못 내고 뽑으면 2장 더, 내면 사라지고, 깔 때는 상대에게 아무것도 안 보인다', () => {
   const g = itemGame(); g.players[0].items = ['trap'];
+  const logLen = g.log.length;
   assert.ok(useItem(g, 0, 'trap').ok);
-  assert.ok(g.itemEvent.text.includes('몰래')); assert.ok(!g.log.some(l => l.includes('함정')));
+  assert.equal(g.log.length, logLen);
+  assert.equal(buildView(g, 1).itemEvent, null); assert.ok(buildView(g, 0).itemEvent.text.includes('함정'));
   assert.ok(g.itemEvent.notes[0].includes('2장'));
   drawTile(g);   // A 차례 끝
   const n = g.players[1].rack.length, pool = g.pool.length;

@@ -215,10 +215,11 @@ function renderLobby(lobby) {
   const isHost = mode === 'host';
   $('lobbyPlayers').innerHTML = lobby.players.map((p, i) => `
     <div class="p">
-      <span>${i + 1}. ${esc(p.name)}${p.type === 'cpu' ? ' <small>컴퓨터</small>' : isHost ? ` <button class="mini dev" data-dev="${i}" title="PC·폰 바꾸기">${p.touch ? '📱' : '💻'}</button>` : ` <small>${p.touch ? '📱' : '💻'}</small>`}${p.wins ? ` <span class="wins">🏆${p.wins}</span>` : ''}${p.connected ? '' : ' <small>(끊김)</small>'}</span>
+      <span>${i + 1}. ${esc(p.name)}${p.type === 'cpu' ? ' <small>컴퓨터</small>' : isHost ? ` <button class="mini dev" data-dev="${i}" title="PC·폰 바꾸기">${p.touch ? '📱' : '💻'}</button>` : ` <small>${p.touch ? '📱' : '💻'}</small>`}${p.wins ? ` <span class="wins">🏆${p.wins}</span>` : ''}${p.connected ? '' : ' <small>(끊김)</small>'}${lobby.items && p.type !== 'cpu' ? splitHtml(lobby.items, p.atk, i === (session ? session.mySeat : 0)) : ''}</span>
       ${isHost && i > 0 ? `<button class="mini" data-remove="${i}">내보내기</button>` : ''}
     </div>`).join('');
   $('lobbyPlayers').querySelectorAll('[data-remove]').forEach(b => b.addEventListener('click', () => session.removeSeat(Number(b.dataset.remove))));
+  $('lobbyPlayers').querySelectorAll('[data-split]').forEach(s => s.addEventListener('change', () => session.dispatch({ type: 'split', atk: Number(s.value) })));
   $('lobbyPlayers').querySelectorAll('[data-dev]').forEach(b => b.addEventListener('click', () => { const i = Number(b.dataset.dev); session.setTouch(i, !lobby.players[i].touch); }));
   $('hostControls').classList.toggle('hidden', !isHost);
   const preset = [0, 30, 60, 120].includes(lobby.turnLimit) && !customTurn;
@@ -230,18 +231,25 @@ function renderLobby(lobby) {
   $('touchLimitCustom').classList.toggle('hidden', tPreset);
   if (!tPreset && lobby.touchLimit && document.activeElement !== $('touchLimitCustom')) $('touchLimitCustom').value = lobby.touchLimit;
   $('handSize').value = String(lobby.handSize || 14);
-  const items = lobby.items || { atk: 0, def: 0 };
-  $('atkItems').value = String(items.atk); $('defItems').value = String(items.def); $('eventsMode').value = String(lobby.events || 0);
+  const items = lobby.items || 0;
+  $('itemCount').value = String(items); $('eventsMode').value = String(lobby.events || 0);
   const hand = lobby.handSize || 14, cap = maxHandSize(Math.max(2, lobby.players.length));
   const sec = s => (s ? `${s}초` : '없음');
   const limits = lobby.touchLimit == null || lobby.touchLimit === lobby.turnLimit ? (lobby.turnLimit ? `턴 제한 ${lobby.turnLimit}초` : '턴 제한 없음') : `턴 제한 💻 ${sec(lobby.turnLimit)} · 📱 ${sec(lobby.touchLimit)}`;
-  $('turnLimitView').textContent = `${limits} · 처음 타일 ${hand}장${hand > cap ? ` (${lobby.players.length}명이라 ${cap}장씩)` : ''}${items.atk + items.def ? ` · 아이템 공격 ${items.atk}·방어 ${items.def}개씩` : ''}${lobby.events ? ` · 이벤트 룰렛 ${lobby.events}바퀴마다` : ''}`;
+  $('turnLimitView').textContent = `${limits} · 처음 타일 ${hand}장${hand > cap ? ` (${lobby.players.length}명이라 ${cap}장씩)` : ''}${items ? ` · 아이템 ${items}개씩(⚔️ 공격·🛡️ 방어는 각자 나눔)` : ''}${lobby.events ? ` · 이벤트 룰렛 ${lobby.events}바퀴마다` : ''}`;
   if (isHost) {
     const n = lobby.players.length;
     $('lobbyStart').disabled = n < 2;
     $('addCpuBtn').disabled = n >= 4;
     $('lobbyStatus').textContent = n < 2 ? '같이 할 사람을 기다리는 중 (2~4명)' : `${n}명 모였어요. 시작할 수 있어요`;
   }
+}
+/** 대기방 이름 옆 아이템 나누기. 내 자리는 고르는 칸, 남의 자리는 보기만 */
+function splitHtml(total, atk, mine) {
+  const label = a => `⚔️${a}·🛡️${total - a}`;
+  if (!mine) return ` <small class="split">${label(atk)}</small>`;
+  const opts = []; for (let a = total; a >= 0; a--) opts.push(`<option value="${a}"${a === atk ? ' selected' : ''}>${label(a)}</option>`);
+  return ` <select class="split" data-split title="내 아이템: 공격·방어 몇 개씩">${opts.join('')}</select>`;
 }
 $('addCpuBtn').addEventListener('click', () => session.addCpu($('cpuLevel').value));
 let customTurn = false;   // '직접 입력'을 골라 둔 동안은 숫자를 넣기 전이라도 그 칸을 보여 준다
@@ -272,7 +280,7 @@ $('touchLimitCustom').addEventListener('change', () => {
   session.setTouchLimit(s);
 });
 $('handSize').addEventListener('change', () => session.setHandSize(Number($('handSize').value)));
-for (const id of ['atkItems', 'defItems']) $(id).addEventListener('change', () => session.setItems(Number($('atkItems').value), Number($('defItems').value)));
+$('itemCount').addEventListener('change', () => session.setItems(Number($('itemCount').value)));
 $('eventsMode').addEventListener('change', () => session.setEvents(Number($('eventsMode').value)));
 $('lobbyStart').addEventListener('click', () => session.start(true));   // 먼저 할 사람은 무작위(룰렛으로 보여 줌)
 

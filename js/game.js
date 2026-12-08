@@ -85,7 +85,7 @@ export function createGame(playerDefs, rng = Math.random, opts = {}) {
     type: d.type === 'cpu' ? 'cpu' : 'human',
     level: d.level === 'hard' ? 'hard' : 'normal',   // 컴퓨터 난이도
     wins: d.wins || 0,                                // 누적 승수
-    items: opts.items && d.type !== 'cpu' ? startItems(rng, opts.itemCounts || { atk: 1, def: 1 }, itemKeys) : [],   // 컴퓨터는 아이템을 안 쓴다
+    items: opts.items && d.type !== 'cpu' ? startItems(rng, d.itemCounts || { atk: 1, def: 1 }, itemKeys) : [],   // 컴퓨터는 아이템을 안 쓴다
     rack: pool.splice(0, Math.min(opts.handSize || HAND_SIZE, maxHandSize(playerDefs.length))),
     hasMelded: false,
     score: 0,
@@ -416,7 +416,7 @@ export function useItem(g, seat, key, params = {}, rng = Math.random) {
   }
   if (key === 'shake' && !target.rack.some(t => !t.joker)) return { ok: false, error: '흔들 타일이 없어요.' };
   const notes = {};
-  let text;
+  let text, only = null;   // only: 이 사람에게만 알리고 기록에도 안 남긴다
   const blocked = key === 'change' || key === 'trap' ? null : defend(g, p, target, it);   // 함정은 걸릴 때 막는다(깔 때 막으면 들킨다)
   if (blocked) text = blocked;
   else if (key === 'peek') {
@@ -424,8 +424,9 @@ export function useItem(g, seat, key, params = {}, rng = Math.random) {
     text = `${p.name}: ${it.icon} ${target.name} 타일 엿보기`;
   } else if (key === 'trap') {
     (target.traps ||= []).push(seat);
-    notes[seat] = `🪤 ${target.name}이(가) 다음 차례에 못 내고 뽑으면 2장 더 먹어요.`;
-    text = `${p.name}: 🤫 아이템을 몰래 썼어요`;
+    notes[seat] = `${target.name}이(가) 다음 차례에 못 내고 뽑으면 2장 더 먹어요.`;
+    text = `🪤 ${target.name}에게 함정을 깔았어요`;
+    only = seat;
   } else if (key === 'redraw' || key === 'lighten') {
     const got = exchange(g, p, picked, key === 'lighten' ? 1 : picked.length, rng);
     notes[seat] = `${picked.map(tileLabel).join(', ')}을(를) 넣고 ${got.map(tileLabel).join(', ')}을(를) 뽑았어요.`;
@@ -466,8 +467,8 @@ export function useItem(g, seat, key, params = {}, rng = Math.random) {
   p.items.splice(idx, 1);
   g.itemUsed = true;
   g.history = [];   // 손이 바뀌어서 한 수 취소로 아이템 전 상태로 돌아가면 타일이 복제된다
-  g.itemEvent = { id: ++g.seq, seat, text, notes };
-  g.log.push(text);
+  g.itemEvent = { id: ++g.seq, seat, text, notes, only };
+  if (only == null) g.log.push(text);
   return { ok: true };
 }
 

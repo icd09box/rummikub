@@ -144,7 +144,7 @@ export class HostSession {
   setTouchLimit(s) { this.host.setTouchLimit(s); }
   setTouch(seat, on) { this.host.setTouch(seat, on); }
   setHandSize(n) { this.host.setHandSize(n); }
-  setItems(atk, def) { this.host.setItems(atk, def); }
+  setItems(n) { this.host.setItems(n); }
   setEvents(n) { this.host.setEvents(n); }
   start(randomFirst = false) { return this.host.start(undefined, randomFirst); }
   rematch(randomFirst = false) { return this.host.rematch(undefined, randomFirst); }

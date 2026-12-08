@@ -185,24 +185,33 @@ test('끊긴 사람 차례는 2분 기다렸다가 대신 뽑고, 그 사이 돌
   assert.ok(t2.some(t => t.ms === 30000));
 });
 
-test('아이템 개수: 공격·방어 종류마다 0~4개, 목록 밖은 0, 둘 다 0이면 끔', () => {
-  const { h, sent } = mkHost(); h.addHuman('A', 'host'); h.addHuman('B', 'tb');
-  h.setItems(2, 1);
-  assert.deepEqual(sent.filter(x => x.msg.t === 'lobby').at(-1).msg.items, { atk: 2, def: 1 });
-  h.setItems(7, 2); assert.deepEqual(h.items, { atk: 0, def: 2 });
-  h.setItems(0, 0); h.start(seeded); assert.equal(h.game.itemsOn, false);
+test('아이템 개수: 방장은 한 사람당 0~4개, 공격·방어 몫은 각자 고르고(안 고르면 반반), 게임 중엔 못 바꾼다', () => {
+  const { h, sent } = mkHost(); h.addHuman('A', 'host'); h.addHuman('B', 'tb'); h.addCpu('easy');
+  h.setItems(3);
+  const lobby = () => sent.filter(x => x.msg.t === 'lobby').at(-1).msg;
+  assert.equal(lobby().items, 3);
+  assert.deepEqual(lobby().players.map(p => p.atk), [1, 1, 0]);
+  assert.ok(h.applyAction(1, { type: 'split', atk: 3 }).ok);
+  assert.equal(h.applyAction(2, { type: 'split', atk: 1 }).ok, false);   // 컴퓨터 자리
+  assert.equal(h.applyAction(0, { type: 'split', atk: 9 }).ok, false);
+  assert.deepEqual(lobby().players.map(p => p.atk), [1, 3, 0]);
+  h.setItems(2); assert.deepEqual(lobby().players.map(p => p.atk), [1, 2, 0]);   // 총수를 줄이면 그 안으로
+  h.setItems(7); assert.equal(h.items, 0);
+  h.start(seeded); assert.equal(h.game.itemsOn, false);
   const { h: h2 } = mkHost(); h2.addHuman('A', 'host'); h2.addHuman('B', 'tb');
-  h2.setItems(2, 1); assert.ok(h2.start(seeded));
+  h2.setItems(4); h2.applyAction(0, { type: 'split', atk: 3 }); h2.applyAction(1, { type: 'split', atk: 0 });
+  assert.ok(h2.start(seeded));
   assert.equal(h2.game.itemsOn, true);
-  for (const p of h2.game.players) {
-    assert.equal(p.items.filter(k => ITEMS[k].side === 'atk').length, 2);
-    assert.equal(p.items.filter(k => ITEMS[k].side === 'def').length, 1);
+  for (const [p, atk] of [[h2.game.players[0], 3], [h2.game.players[1], 0]]) {
+    assert.equal(p.items.filter(k => ITEMS[k].side === 'atk').length, atk);
+    assert.equal(p.items.filter(k => ITEMS[k].side === 'def').length, 4 - atk);
   }
+  assert.equal(h2.applyAction(1, { type: 'split', atk: 2 }).ok, false);
 });
 
 test('끼어들기 아이템: 차례 시작 5초 뒤부터, 시간 도둑은 남은 시간 절반, 언 타일은 못 내고, 강제 종료는 새 차례 타이머', () => {
   const { h, timers, sent } = mkHost();
-  h.addHuman('A', 'host'); h.addHuman('B', 'tb'); h.setTurnLimit(60); h.setItems(2, 1); h.start(seeded);
+  h.addHuman('A', 'host'); h.addHuman('B', 'tb'); h.setTurnLimit(60); h.setItems(3); h.start(seeded);
   const g = h.game;
   g.players[0].items = []; g.players[1].items = ['time', 'freeze', 'stop'];
   const r0 = h.applyAction(1, { type: 'item', item: 'time' });
@@ -249,7 +258,7 @@ test('폰 제한시간: 폰(터치 기기) 사람 차례엔 따로 정한 시간
   h2.setTouch(0, true); h2.setTouch(0, false); assert.equal(h2.seats[0].touch, false);
   h2.setTurnLimit(60); h2.setTouchLimit(null);
   assert.equal(h2.limitFor(1), 60);   // 안 정하면 PC와 같게
-  h2.setTurnLimit(0); h2.setTouchLimit(45); h2.setItems(2, 1);
+  h2.setTurnLimit(0); h2.setTouchLimit(45); h2.setItems(3);
   assert.equal(h2.limitFor(0), 0); assert.equal(h2.limitFor(1), 45);
   h2.start(seeded);
   assert.ok(h2.game.itemKeys.includes('time'));   // 폰만 제한이 있어도 시간 도둑이 나온다

@@ -8,8 +8,7 @@ export const INTERRUPT_GRACE_MS = 5000;   // 차례가 시작되고(룰렛이 �
 export const TURN_LIMIT_RANGE = [10, 600];   // 직접 입력할 수 있는 한 차례 제한시간(초). 0은 제한 없음
 export const HAND_SIZES = [7, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30];   // 처음 받는 타일 수. 인원이 많으면 maxHandSize로 줄여서 나눠 준다
 export const CHAT_MAX = 80;
-export const ITEM_COUNTS = [0, 1, 2, 3, 4];   // 아이템 종류(공격·방어)마다 처음 받는 개수
-const validItems = d => ({ atk: ITEM_COUNTS.includes(d && d.atk) ? d.atk : 0, def: ITEM_COUNTS.includes(d && d.def) ? d.def : 0 });
+export const ITEM_COUNTS = [0, 1, 2, 3, 4];   // 한 사람이 처음 받는 아이템 수(공격·방어 몫은 각자 고른다)
 export const AWAY_WAIT_MS = 2 * 60 * 1000;   // 제한시간이 없을 때 끊긴 사람 차례를 대신 넘기기까지 기다리는 시간
 const validLimit = sec => { const s = Math.round(Number(sec)); return s >= TURN_LIMIT_RANGE[0] && s <= TURN_LIMIT_RANGE[1] ? s : 0; };
 export const IN_GAME = -2;   // addHuman 반환값: 게임 중이라 새 사람은 못 들어옴
@@ -29,7 +28,7 @@ export class GameHost {
     this.turnLimit = 0;    // 초, 0 = 없음
     this.touchLimit = null;   // 폰(터치 기기) 사람의 제한시간. null이면 turnLimit과 같게, 0은 없음
     this.handSize = 14;
-    this.items = { atk: 0, def: 0 };   // 아이템: 공격·방어 종류마다 처음 받는 개수(둘 다 0이면 끔)
+    this.items = 0;   // 한 사람이 처음 받는 아이템 수(0이면 끔). 그중 공격 몫은 자리마다 seats[].atk
     this.events = 0;   // 이벤트 룰렛: 몇 바퀴마다(0이면 끔)
     this.chatLog = [];     // { id, seat, name, text, at } 최근 50개
     this.chatSeq = 0;
@@ -49,7 +48,7 @@ export class GameHost {
   /** serialize()한 상태로 되살림. 타이머·CPU 차례는 다시 돈다. */
   restore(data) {
     this.seats = data.seats.map(s => ({ ...s, connected: s.type === 'cpu' || s.token === 'host' }));
-    this.turnLimit = data.turnLimit || 0; this.touchLimit = data.touchLimit ?? null; this.handSize = data.handSize || 14; this.items = validItems(data.items); this.events = EVENT_GAPS.includes(data.events) ? data.events : 0; this.round = data.round || 0;
+    this.turnLimit = data.turnLimit || 0; this.touchLimit = data.touchLimit ?? null; this.handSize = data.handSize || 14; this.items = ITEM_COUNTS.includes(data.items) ? data.items : 0; this.events = EVENT_GAPS.includes(data.events) ? data.events : 0; this.round = data.round || 0;
     this.game = data.game || null;
     if (this.game) this.game.players.forEach((p, i) => { p.connected = this.seats[i].connected; });
     if (this.game && this.game.phase === 'playing') this.afterChange(true); else if (this.game) this.broadcastState(); else this.broadcastLobby();
@@ -88,11 +87,18 @@ export class GameHost {
   setTouch(seat, on) { const s = this.seats[seat]; if (this.game || !s || s.type !== 'human') return; s.touch = !!on; this.broadcastLobby(); }
   /** 그 자리 사람의 한 차례 제한시간(초, 0은 없음) */
   limitFor(seat) { const s = this.seats[seat]; return s && s.touch && this.touchLimit != null ? this.touchLimit : this.turnLimit; }
-  setItems(atk, def) { if (this.game) return; this.items = validItems({ atk, def }); this.broadcastLobby(); }
+  setItems(n) { if (this.game) return; this.items = ITEM_COUNTS.includes(n) ? n : 0; this.broadcastLobby(); }
+  /** 그 자리가 고른 공격 아이템 수(나머지는 방어). 안 골랐으면 반반, 홀수면 방어가 하나 더 */
+  atkOf(seat) { const s = this.seats[seat]; return Math.min(s.atk ?? Math.floor(this.items / 2), this.items); }
+  setSplit(seat, atk) {
+    const s = this.seats[seat];
+    if (this.game || !s || s.type !== 'human' || !ITEM_COUNTS.includes(atk)) return { ok: false, error: '아이템 나누기는 대기방에서만 바꿀 수 있어요.' };
+    s.atk = atk; this.broadcastLobby(); return { ok: true };
+  }
   setEvents(n) { if (this.game) return; this.events = EVENT_GAPS.includes(n) ? n : 0; this.broadcastLobby(); }
   setHandSize(n) { if (this.game) return; this.handSize = HAND_SIZES.includes(n) ? n : 14; this.broadcastLobby(); }
   lobbyState() {
-    return { t: 'lobby', players: this.seats.map(s => ({ name: s.name, type: s.type, connected: s.connected, level: s.level, wins: s.wins || 0, touch: !!s.touch })), turnLimit: this.turnLimit, touchLimit: this.touchLimit, handSize: this.handSize, items: this.items, events: this.events };
+    return { t: 'lobby', players: this.seats.map((s, i) => ({ name: s.name, type: s.type, connected: s.connected, level: s.level, wins: s.wins || 0, touch: !!s.touch, atk: s.type === 'human' ? this.atkOf(i) : 0 })), turnLimit: this.turnLimit, touchLimit: this.touchLimit, handSize: this.handSize, items: this.items, events: this.events };
   }
   broadcastLobby() { const l = this.lobbyState(); this.seats.forEach((s, i) => s.type === 'human' && this.send(i, l)); this.persist(); }
 
@@ -101,7 +107,7 @@ export class GameHost {
     if (!this.canStart()) return false;
     const totals = this._totals || [];
     const first = randomFirst ? Math.floor(Math.random() * this.seats.length) : 0;
-    this.game = createGame(this.seats.map((s, i) => ({ name: s.name, type: s.type, level: s.level, total: totals[i] || 0, wins: s.wins || 0 })), rng, { round: this.round + 1, first, handSize: this.handSize, items: this.items.atk + this.items.def > 0, itemCounts: this.items, timed: this.turnLimit > 0 || this.touchLimit > 0, events: this.events > 0, eventEvery: this.events });
+    this.game = createGame(this.seats.map((s, i) => ({ name: s.name, type: s.type, level: s.level, total: totals[i] || 0, wins: s.wins || 0, itemCounts: { atk: this.atkOf(i), def: this.items - this.atkOf(i) } })), rng, { round: this.round + 1, first, handSize: this.handSize, items: this.items > 0, timed: this.turnLimit > 0 || this.touchLimit > 0, events: this.events > 0, eventEvery: this.events });
     this.game.players.forEach((p, i) => { p.connected = this.seats[i].connected; });
     this.afterChange(true);
     return true;
@@ -132,6 +138,7 @@ export class GameHost {
     const g = this.game;
     if (a && a.type === 'react') return this.react(seat, a.emoji);
     if (a && a.type === 'chat') return this.chat(seat, (this.seats[seat] || {}).name, a.text, seat);
+    if (a && a.type === 'split') return this.setSplit(seat, a.atk);
     if (!g || g.phase !== 'playing') return { ok: false, error: '게임이 진행 중이 아닙니다.' };
     if (a.type === 'item') return this.item(seat, a);
     if (g.turn !== seat) return { ok: false, error: '내 차례가 아닙니다.' };
