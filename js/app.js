@@ -23,6 +23,8 @@ function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<':
 // 폰·태블릿(손가락으로 조작)은 타일 옮기기가 느려서 방장이 제한시간을 따로 줄 수 있다
 const IS_TOUCH = !!(window.matchMedia && matchMedia('(pointer: coarse)').matches);
 let mode = 'local';        // local | host | client
+// 판 시작·방 만들기·입장마다 올린다. 방장 이어하기는 session이 대입되기 전에 첫 화면이 와서 session.code로는 같은 판을 못 알아본다
+let playNo = 0;
 let session = null;        // HostSession | ClientSession
 let game = null;           // local 모드 전용
 let view = null;           // 현재 화면 상태
@@ -91,12 +93,12 @@ $('startBtn').addEventListener('click', () => {
   }));
   if (defs.length < MIN_PLAYERS || defs.length > MAX_PLAYERS) return;
   localHand = Number($('localHandSize').value) || 14;
-  mode = 'local'; game = createGame(defs, Math.random, { first: Math.floor(Math.random() * defs.length), handSize: localHand }); selected.clear(); lastHumanShown = -1;
+  mode = 'local'; playNo++; game = createGame(defs, Math.random, { first: Math.floor(Math.random() * defs.length), handSize: localHand }); selected.clear(); lastHumanShown = -1;
   showRoulette(game.players.map(p => p.name), game.turn, localFlow);
 });
 
 function startHost(name, restore = null) {
-  mode = 'host'; selected.clear(); customTurn = false;
+  mode = 'host'; playNo++; selected.clear(); customTurn = false;
   $('lobbyCode').textContent = '연결 중…'; $('qr').innerHTML = '';
   show('lobby');
   try {
@@ -155,7 +157,7 @@ $('joinBtn').addEventListener('click', () => {
   const code = $('joinCode').value.trim().toUpperCase();
   const name = $('joinName').value.trim() || '손님';
   if (code.length < 4) return;
-  mode = 'client'; selected.clear();
+  mode = 'client'; playNo++; selected.clear();
   let token = null;
   try { token = sessionStorage.getItem('rummi-token-' + code); } catch {}
   if (!token) { token = makeToken(); try { sessionStorage.setItem('rummi-token-' + code, token); } catch {} }
@@ -321,7 +323,7 @@ function onView(v, cpuView = false) {
   show('game'); render(cpuView);
   if (!helpChecked && !cpuView) { helpChecked = true; maybeShowHelp(); }
   // 온라인: 판이 막 시작했으면(아직 아무도 안 둠) 누가 먼저인지 룰렛으로
-  const rk = (session ? session.code : 'local') + '-' + v.round;
+  const rk = playNo + '-' + v.round;
   if (mode !== 'local' && v.phase === 'playing' && !v.lastTurn && rouletteShownFor !== rk) { rouletteShownFor = rk; showRoulette(v.players.map(p => p.name), v.turn); }
   if (!cpuView) showFunEvents(v, rk);
 }
