@@ -228,11 +228,12 @@ function renderLobby(lobby) {
   $('touchLimitCustom').classList.toggle('hidden', tPreset);
   if (!tPreset && lobby.touchLimit && document.activeElement !== $('touchLimitCustom')) $('touchLimitCustom').value = lobby.touchLimit;
   $('handSize').value = String(lobby.handSize || 14);
-  $('itemsMode').value = String(lobby.items || 0); $('eventsMode').value = String(lobby.events || 0);
+  const items = lobby.items || { atk: 0, def: 0 };
+  $('atkItems').value = String(items.atk); $('defItems').value = String(items.def); $('eventsMode').value = String(lobby.events || 0);
   const hand = lobby.handSize || 14, cap = maxHandSize(Math.max(2, lobby.players.length));
   const sec = s => (s ? `${s}초` : '없음');
   const limits = lobby.touchLimit == null || lobby.touchLimit === lobby.turnLimit ? (lobby.turnLimit ? `턴 제한 ${lobby.turnLimit}초` : '턴 제한 없음') : `턴 제한 💻 ${sec(lobby.turnLimit)} · 📱 ${sec(lobby.touchLimit)}`;
-  $('turnLimitView').textContent = `${limits} · 처음 타일 ${hand}장${hand > cap ? ` (${lobby.players.length}명이라 ${cap}장씩)` : ''}${lobby.items ? ` · 아이템 ${lobby.items}개씩` : ''}${lobby.events ? ` · 이벤트 룰렛 ${lobby.events}바퀴마다` : ''}`;
+  $('turnLimitView').textContent = `${limits} · 처음 타일 ${hand}장${hand > cap ? ` (${lobby.players.length}명이라 ${cap}장씩)` : ''}${items.atk + items.def ? ` · 아이템 공격 ${items.atk}·방어 ${items.def}개씩` : ''}${lobby.events ? ` · 이벤트 룰렛 ${lobby.events}바퀴마다` : ''}`;
   if (isHost) {
     const n = lobby.players.length;
     $('lobbyStart').disabled = n < 2;
@@ -269,7 +270,7 @@ $('touchLimitCustom').addEventListener('change', () => {
   session.setTouchLimit(s);
 });
 $('handSize').addEventListener('change', () => session.setHandSize(Number($('handSize').value)));
-$('itemsMode').addEventListener('change', () => session.setItems(Number($('itemsMode').value)));
+for (const id of ['atkItems', 'defItems']) $(id).addEventListener('change', () => session.setItems(Number($('atkItems').value), Number($('defItems').value)));
 $('eventsMode').addEventListener('change', () => session.setEvents(Number($('eventsMode').value)));
 $('lobbyStart').addEventListener('click', () => session.start(true));   // 먼저 할 사람은 무작위(룰렛으로 보여 줌)
 
@@ -416,7 +417,11 @@ function useItemClick(key) {
   const others = v.players.map((p, i) => i).filter(i => i !== v.seat);
   const withTarget = extra => others.length === 1 ? send({ ...extra, target: others[0] })
     : showChooser(`${ITEMS[key].icon} 누구에게 쓸까요?`, `<div class="choices">${others.map(i => `<button data-pick="${i}">${esc(v.players[i].name)} <small>${v.players[i].count}장</small></button>`).join('')}</div>`, t => send({ ...extra, target: Number(t) }));
-  if (key === 'peek' || key === 'joker' || key === 'trap') return withTarget({});
+  if (key === 'peek' || key === 'joker' || key === 'trap' || key === 'shake') return withTarget({});
+  if (key === 'redraw' || key === 'lighten') {
+    const ok = key === 'lighten' ? mine.length === 2 : mine.length >= 1 && mine.length <= 3;
+    return ok ? send({ tiles: mine }) : flash(`${it.icon} 더미에 넣을 내 타일 ${key === 'lighten' ? '2장' : '1~3장'}을 먼저 눌러 고른 뒤 다시 누르세요.`);
+  }
   if (mine.length !== 1) return flash(key === 'swap' ? '🔄 줄 타일 1장을 먼저 눌러 고른 뒤 다시 누르세요.' : '🎨 바꿀 내 타일 1장을 먼저 눌러 고른 뒤 다시 누르세요.');
   if (key === 'swap') return withTarget({ give: mine[0] });
   const give = v.rack.find(t => t.id === mine[0]);

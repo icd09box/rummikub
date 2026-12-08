@@ -253,17 +253,21 @@ test('아이템: 시작 2개와 선물로 받는 아이템은 서로 겹치지 �
   }
 });
 
-test('아이템: 처음 받는 개수를 정할 수 있고(1~4), 종류를 다 가지면 더 못 받는다', () => {
-  for (const n of [1, 3, 4]) {
-    const g = createGame([{ name: 'A' }, { name: 'B' }], Math.random, { items: true, itemCount: n });
-    for (const p of g.players) { assert.equal(p.items.length, n); assert.equal(new Set(p.items).size, n); }
+test('아이템: 공격·방어 종류마다 처음 받는 개수를 정할 수 있고, 다 가지면 더 못 받는다', () => {
+  for (const [atk, def] of [[1, 0], [0, 3], [2, 2], [4, 4]]) {
+    const g = createGame([{ name: 'A' }, { name: 'B' }], Math.random, { items: true, itemCounts: { atk, def } });
+    for (const p of g.players) {
+      assert.equal(p.items.filter(k => ITEMS[k].side === 'atk').length, atk);
+      assert.equal(p.items.filter(k => ITEMS[k].side === 'def').length, def);
+      assert.equal(new Set(p.items).size, p.items.length);
+    }
   }
-  const g = createGame([{ name: 'A' }, { name: 'B' }], Math.random, { items: true, itemCount: 4, events: true, eventEvery: 3, eventKinds: ['item'] });
+  const g = createGame([{ name: 'A' }, { name: 'B' }], Math.random, { items: true, events: true, eventEvery: 3, eventKinds: ['item'] });
   g.players[0].items = g.itemKeys.slice();
   for (let k = 0; k < 6; k++) drawTile(g);
   assert.deepEqual(g.event.results, ['item', 'item']);
   assert.equal(g.players[0].items.length, g.itemKeys.length);   // 이미 다 있으면 더 못 받음
-  assert.equal(g.players[1].items.length, 5);
+  assert.equal(g.players[1].items.length, 3);   // 기본 공격 1·방어 1 + 선물 1
 });
 
 // ---------- 끼어들기·막기·함정 아이템 ----------
@@ -304,7 +308,7 @@ test('시간 도둑: 제한시간이 걸려 있을 때만 쓰고, 그런 판에�
   assert.equal(useItem(g, 1, 'time').ok, false);
   assert.ok(useItem(g, 1, 'time', { timed: true }).halve);
   for (let i = 0; i < 50; i++) {
-    const n = createGame([{ name: 'A' }, { name: 'B' }], Math.random, { items: true, itemCount: 4 });
+    const n = createGame([{ name: 'A' }, { name: 'B' }], Math.random, { items: true, itemCounts: { atk: 4, def: 0 } });
     assert.ok(!n.itemKeys.includes('time') && n.players.every(p => !p.items.includes('time')));
   }
   assert.ok(createGame([{ name: 'A' }, { name: 'B' }], Math.random, { items: true, timed: true }).itemKeys.includes('time'));
@@ -367,6 +371,28 @@ test('함정: 상대가 다음 차례에 못 내고 뽑으면 2장 더, 내면 �
   assert.ok(s.itemEvent.text.includes('막았어요'));
 });
 
+test('바꿔 뽑기·덜어 내기·흔들기: 더미와 타일을 바꾸고, 방금 넣은 걸 도로 뽑지 않는다', () => {
+  const g = itemGame(); g.players[0].items = ['redraw', 'lighten'];
+  g.pool = [T('orange', 3, 3001), T('orange', 4, 3002), T('orange', 5, 3003)];
+  assert.equal(useItem(g, 0, 'redraw', { tiles: [] }).ok, false);
+  assert.equal(useItem(g, 0, 'redraw', { tiles: [1001, 9999] }).ok, false);   // 내 손에 없는 타일
+  assert.ok(useItem(g, 0, 'redraw', { tiles: [1001, 1002] }, () => 0.99).ok);
+  assert.deepEqual(g.players[0].rack.map(t => t.id).sort(), [1003, 3001, 3002]);
+  assert.deepEqual(g.snapshot.rack.map(t => t.id).sort(), [1003, 3001, 3002]);
+  assert.deepEqual(g.pool.map(t => t.id).sort(), [1001, 1002, 3003]);
+  assert.ok(g.itemEvent.notes[0].includes('빨강 1'));
+  g.itemUsed = false;
+  assert.equal(useItem(g, 0, 'lighten', { tiles: [1003] }).ok, false);   // 꼭 2장
+  assert.ok(useItem(g, 0, 'lighten', { tiles: [1003, 3001] }).ok);
+  assert.equal(g.players[0].rack.length, 2); assert.equal(g.pool.length, 4);
+  const s = itemGame(); s.players[0].items = ['shake'];
+  s.pool = [T('orange', 3, 3001), T('orange', 4, 3002)];
+  assert.ok(useItem(s, 0, 'shake').ok);
+  assert.deepEqual(s.players[1].rack.map(t => t.id).sort(), [2002, 3001]);   // 조커는 그대로, 검정 5만 바뀜
+  assert.ok(s.pool.some(t => t.id === 2001));
+  assert.ok(s.itemEvent.notes[1].includes('검정 5'));
+});
+
 test('아이템을 아무렇게나 써도 타일은 늘 106장이고 겹치지 않는다', () => {
   const keys = Object.keys(ITEMS);
   for (let r = 0; r < 200; r++) {
@@ -377,7 +403,7 @@ test('아이템을 아무렇게나 써도 타일은 늘 106장이고 겹치지 �
       if (Math.random() < 0.3 && g.players[cur].rack.length > 1) moveTiles(g, [g.players[cur].rack[0].id], { kind: 'new' });
       const who = ITEMS[k].when === 'theirs' ? 1 - cur : cur;
       const give = g.players[who].rack[0];
-      useItem(g, who, k, { give: give && give.id, color: 'red', num: 1 + Math.floor(Math.random() * 13), timed: true });
+      useItem(g, who, k, { give: give && give.id, tiles: g.players[who].rack.slice(0, 1 + Math.floor(Math.random() * 3)).map(t => t.id), color: 'red', num: 1 + Math.floor(Math.random() * 13), timed: true });
       if (g.turn === cur) drawTile(g);
       assert.equal(tileCount(g), 106);
       const ids = [...g.pool, ...g.table.flat(), ...g.players.flatMap(p => p.rack)].map(t => t.id);

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { GameHost, IN_GAME, AWAY_WAIT_MS, INTERRUPT_GRACE_MS } from '../js/host.js';
+import { ITEMS } from '../js/game.js';
 
 const seeded = (s => () => (s = (s * 16807) % 2147483647) / 2147483647)(7);
 function mkHost() {
@@ -184,19 +185,24 @@ test('끊긴 사람 차례는 2분 기다렸다가 대신 뽑고, 그 사이 돌
   assert.ok(t2.some(t => t.ms === 30000));
 });
 
-test('아이템 개수: 1~4만 받고 게임에 넘긴다, 목록 밖은 끔', () => {
+test('아이템 개수: 공격·방어 종류마다 0~4개, 목록 밖은 0, 둘 다 0이면 끔', () => {
   const { h, sent } = mkHost(); h.addHuman('A', 'host'); h.addHuman('B', 'tb');
-  h.setItems(3);
-  assert.equal(sent.filter(x => x.msg.t === 'lobby').at(-1).msg.items, 3);
-  h.setItems(7); assert.equal(h.items, 0);
-  h.setItems(1); assert.ok(h.start(seeded));
-  assert.equal(h.game.itemsOn, true);
-  assert.deepEqual(h.game.players.map(p => p.items.length), [1, 1]);
+  h.setItems(2, 1);
+  assert.deepEqual(sent.filter(x => x.msg.t === 'lobby').at(-1).msg.items, { atk: 2, def: 1 });
+  h.setItems(7, 2); assert.deepEqual(h.items, { atk: 0, def: 2 });
+  h.setItems(0, 0); h.start(seeded); assert.equal(h.game.itemsOn, false);
+  const { h: h2 } = mkHost(); h2.addHuman('A', 'host'); h2.addHuman('B', 'tb');
+  h2.setItems(2, 1); assert.ok(h2.start(seeded));
+  assert.equal(h2.game.itemsOn, true);
+  for (const p of h2.game.players) {
+    assert.equal(p.items.filter(k => ITEMS[k].side === 'atk').length, 2);
+    assert.equal(p.items.filter(k => ITEMS[k].side === 'def').length, 1);
+  }
 });
 
 test('끼어들기 아이템: 차례 시작 5초 뒤부터, 시간 도둑은 남은 시간 절반, 언 타일은 못 내고, 강제 종료는 새 차례 타이머', () => {
   const { h, timers, sent } = mkHost();
-  h.addHuman('A', 'host'); h.addHuman('B', 'tb'); h.setTurnLimit(60); h.setItems(2); h.start(seeded);
+  h.addHuman('A', 'host'); h.addHuman('B', 'tb'); h.setTurnLimit(60); h.setItems(2, 1); h.start(seeded);
   const g = h.game;
   g.players[0].items = []; g.players[1].items = ['time', 'freeze', 'stop'];
   const r0 = h.applyAction(1, { type: 'item', item: 'time' });
@@ -243,7 +249,7 @@ test('폰 제한시간: 폰(터치 기기) 사람 차례엔 따로 정한 시간
   h2.setTouch(0, true); h2.setTouch(0, false); assert.equal(h2.seats[0].touch, false);
   h2.setTurnLimit(60); h2.setTouchLimit(null);
   assert.equal(h2.limitFor(1), 60);   // 안 정하면 PC와 같게
-  h2.setTurnLimit(0); h2.setTouchLimit(45); h2.setItems(2);
+  h2.setTurnLimit(0); h2.setTouchLimit(45); h2.setItems(2, 1);
   assert.equal(h2.limitFor(0), 0); assert.equal(h2.limitFor(1), 45);
   h2.start(seeded);
   assert.ok(h2.game.itemKeys.includes('time'));   // 폰만 제한이 있어도 시간 도둑이 나온다
