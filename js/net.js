@@ -42,7 +42,7 @@ export function clearHostSave(storage = globalThis.localStorage) { try { storage
 /** 방장: 호스트 자신도 자리 0을 차지한다. 연결은 자리 번호가 아니라 토큰으로 묶는다(자리가 당겨져도 안전). */
 export class HostSession {
   /** restore: loadHostSave()가 돌려준 저장본을 넣으면 같은 코드·같은 판으로 되살린다 */
-  constructor({ name, code = null, onLobby, onState, onChat, onError, onReady, onStatus, onIdle, restore = null, storage = globalThis.localStorage }) {
+  constructor({ name, code = null, touch = false, onLobby, onState, onChat, onError, onReady, onStatus, onIdle, restore = null, storage = globalThis.localStorage }) {
     this.code = restore ? restore.code : (code || makeCode());
     this.restoring = !!restore;
     this.fixedCode = !restore && !!code;   // 지난번 코드로 다시 여는 중
@@ -53,7 +53,7 @@ export class HostSession {
     this.host = new GameHost((seat, msg) => this.deliver(seat, msg));
     this.host.onPersist = state => this.save(state);
     if (restore) { this.mySeat = 0; this.host.restore(restore.state); }
-    else this.mySeat = this.host.addHuman(name, 'host');
+    else this.mySeat = this.host.addHuman(name, 'host', touch);
     this.destroyed = false;
     this.onIdle = onIdle || (() => {});
     this.touch();
@@ -103,7 +103,7 @@ export class HostSession {
         const old = this.conns.get(token);
         if (old && old !== conn) { try { old.close(); } catch {} }
         const before = this.host.seats.map(s => s.token);
-        const seat = this.host.addHuman(String(msg.name || '').slice(0, 10) || '손님', token);
+        const seat = this.host.addHuman(String(msg.name || '').slice(0, 10) || '손님', token, !!msg.touch);
         if (seat < 0) { conn.send({ t: 'denied', msg: seat === IN_GAME ? '게임 중인 방이에요. 이 판에 있던 닉네임으로만 다시 들어올 수 있어요.' : '방이 가득 찼어요 (최대 4명).' }); setTimeout(() => conn.close(), 300); token = null; return; }
         this.conns.set(token, conn);
         const prev = before[seat] !== token && this.conns.get(before[seat]);
@@ -141,6 +141,8 @@ export class HostSession {
   addCpu(level) { this.host.addCpu(level); }
   removeSeat(i) { const s = this.host.seats[i]; const c = s && this.conns.get(s.token); if (c) c.close(); this.host.removeSeat(i); }
   setTurnLimit(s) { this.host.setTurnLimit(s); }
+  setTouchLimit(s) { this.host.setTouchLimit(s); }
+  setTouch(seat, on) { this.host.setTouch(seat, on); }
   setHandSize(n) { this.host.setHandSize(n); }
   setItems(n) { this.host.setItems(n); }
   setEvents(n) { this.host.setEvents(n); }
@@ -159,13 +161,14 @@ export class HostSession {
 
 /** 참가자: 연결이 끊기면 같은 토큰으로 자동 재접속(자리 복구) */
 export class ClientSession {
-  constructor({ code, name, token, onLobby, onState, onChat, onError, onJoined, onStatus, onVersion, onClosed }) {
+  constructor({ code, name, token, touch = false, onLobby, onState, onChat, onError, onJoined, onStatus, onVersion, onClosed }) {
     this.onVersion = onVersion; this.onChat = onChat || (() => {}); this.onClosed = onClosed || (() => {});
     this.everJoined = false;
     this.lostAt = 0;   // 방장과 끊긴 시각(다시 붙으면 0)
     this.code = code.toUpperCase().trim();
     this.name = name;
     this.token = token || makeToken();
+    this.touch = touch;
     this.mySeat = -1;
     this.onLobby = onLobby; this.onState = onState; this.onError = onError; this.onJoined = onJoined; this.onStatus = onStatus || (() => {});
     this.destroyed = false;
@@ -202,7 +205,7 @@ export class ClientSession {
     this.onStatus(this.attempt > 1 ? 'reconnecting' : 'connecting');
     const conn = this.peer.connect(PREFIX + this.code, { reliable: true });
     this.conn = conn;
-    conn.on('open', () => { conn.send({ t: 'join', name: this.name, token: this.token, v: APP_VERSION }); });
+    conn.on('open', () => { conn.send({ t: 'join', name: this.name, token: this.token, touch: this.touch, v: APP_VERSION }); });
     conn.on('data', msg => {
       if (!msg || typeof msg !== 'object') return;
       if (msg.t === 'joined') { this.mySeat = msg.seat; this.attempt = 1; this.everJoined = true; this.lostAt = 0; this.onStatus('ok'); this.onJoined && this.onJoined(msg); }

@@ -331,7 +331,7 @@ function interrupt(g, p, key, params, rng) {
   const idx = p.items.indexOf(key);
   if (idx < 0) return { ok: false, error: '그 아이템이 없어요.' };
   if (key === 'meddle' && tableKey(g.table) === tableKey(g.snapshot.table)) return { ok: false, error: `${cur.name}이(가) 아직 바닥을 안 바꿨어요.` };
-  if (key === 'time' && !params.timed) return { ok: false, error: '제한시간이 없는 판이라 못 써요.' };
+  if (key === 'time' && !params.timed) return { ok: false, error: '지금 차례엔 제한시간이 없어서 못 써요.' };
   p.items.splice(idx, 1);
   g.interrupted = true;
   const notes = {};

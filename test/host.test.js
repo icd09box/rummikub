@@ -222,6 +222,34 @@ test('끼어들기 아이템: 차례 시작 5초 뒤부터, 시간 도둑은 남
   assert.ok(h.turnStartedAt > Date.now() - 50);
 });
 
+test('폰 제한시간: 폰(터치 기기) 사람 차례엔 따로 정한 시간, 안 정하면 PC와 같게, 방장이 기기를 바꿔 줄 수 있음', () => {
+  const { h, timers, sent } = mkHost();
+  h.addHuman('A', 'host', false); h.addHuman('B', 'tb', true);
+  h.setTurnLimit(30); h.setTouchLimit(90);
+  const lob = sent.filter(x => x.msg.t === 'lobby').at(-1).msg;
+  assert.equal(lob.touchLimit, 90); assert.deepEqual(lob.players.map(p => p.touch), [false, true]);
+  h.setTouchLimit(5); assert.equal(h.touchLimit, 0);   // 범위 밖은 제한 없음
+  h.setTouchLimit(90);
+  h.start(seeded);
+  assert.equal(timers.at(-1).ms, 30000);
+  h.applyAction(0, { type: 'draw' });
+  assert.equal(timers.at(-1).ms, 90000);
+  assert.ok(Math.abs(h.deadline - Date.now() - 90000) < 50);
+  h.setTouch(1, false); assert.equal(h.seats[1].touch, true);   // 게임 중엔 못 바꿈
+
+  const { h: h2 } = mkHost();
+  h2.addHuman('A', 'host', false); h2.addHuman('B', 'tb', false);
+  h2.setTouch(1, true); assert.equal(h2.seats[1].touch, true);
+  h2.setTouch(0, true); h2.setTouch(0, false); assert.equal(h2.seats[0].touch, false);
+  h2.setTurnLimit(60); h2.setTouchLimit(null);
+  assert.equal(h2.limitFor(1), 60);   // 안 정하면 PC와 같게
+  h2.setTurnLimit(0); h2.setTouchLimit(45); h2.setItems(2);
+  assert.equal(h2.limitFor(0), 0); assert.equal(h2.limitFor(1), 45);
+  h2.start(seeded);
+  assert.ok(h2.game.itemKeys.includes('time'));   // 폰만 제한이 있어도 시간 도둑이 나온다
+  assert.equal(h2.deadline, null);   // PC(A) 차례는 제한 없음
+});
+
 test('제한시간: 30·60·120 말고도 10~600초를 직접 정할 수 있고, 범위 밖은 제한 없음', () => {
   const { h, sent } = mkHost(); h.addHuman('A', 'host');
   h.setTurnLimit(45); assert.equal(h.turnLimit, 45);

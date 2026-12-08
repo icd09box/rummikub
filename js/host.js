@@ -10,6 +10,7 @@ export const HAND_SIZES = [7, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30];   // 
 export const CHAT_MAX = 80;
 export const ITEM_COUNTS = [1, 2, 3, 4];   // 아이템 모드에서 처음 받는 개수
 export const AWAY_WAIT_MS = 2 * 60 * 1000;   // 제한시간이 없을 때 끊긴 사람 차례를 대신 넘기기까지 기다리는 시간
+const validLimit = sec => { const s = Math.round(Number(sec)); return s >= TURN_LIMIT_RANGE[0] && s <= TURN_LIMIT_RANGE[1] ? s : 0; };
 export const IN_GAME = -2;   // addHuman 반환값: 게임 중이라 새 사람은 못 들어옴
 export const EMOJIS = ['👍', '👏', '😂', '🤣', '😊', '😍', '😎', '🤔', '😮', '😱', '😭', '😡', '🥲', '🤯', '😴', '👀', '🔥', '💯', '🎉', '❤️', '💪', '🙏', '🤝', '⏰'];
 
@@ -25,6 +26,7 @@ export class GameHost {
     this.seats = [];       // { name, type:'human'|'cpu', token, connected, level }
     this.game = null;
     this.turnLimit = 0;    // 초, 0 = 없음
+    this.touchLimit = null;   // 폰(터치 기기) 사람의 제한시간. null이면 turnLimit과 같게, 0은 없음
     this.handSize = 14;
     this.items = 0;        // 아이템: 처음 받는 개수(0이면 끔)
     this.events = 0;   // 이벤트 룰렛: 몇 바퀴마다(0이면 끔)
@@ -41,12 +43,12 @@ export class GameHost {
   // ---------- 저장·복구 ----------
   /** JSON으로 저장할 수 있는 전체 상태 */
   serialize() {
-    return { seats: this.seats, game: this.game, turnLimit: this.turnLimit, handSize: this.handSize, items: this.items, events: this.events, round: this.round, savedAt: Date.now() };
+    return { seats: this.seats, game: this.game, turnLimit: this.turnLimit, touchLimit: this.touchLimit, handSize: this.handSize, items: this.items, events: this.events, round: this.round, savedAt: Date.now() };
   }
   /** serialize()한 상태로 되살림. 타이머·CPU 차례는 다시 돈다. */
   restore(data) {
     this.seats = data.seats.map(s => ({ ...s, connected: s.type === 'cpu' || s.token === 'host' }));
-    this.turnLimit = data.turnLimit || 0; this.handSize = data.handSize || 14; this.items = ITEM_COUNTS.includes(data.items) ? data.items : 0; this.events = EVENT_GAPS.includes(data.events) ? data.events : 0; this.round = data.round || 0;
+    this.turnLimit = data.turnLimit || 0; this.touchLimit = data.touchLimit ?? null; this.handSize = data.handSize || 14; this.items = ITEM_COUNTS.includes(data.items) ? data.items : 0; this.events = EVENT_GAPS.includes(data.events) ? data.events : 0; this.round = data.round || 0;
     this.game = data.game || null;
     if (this.game) this.game.players.forEach((p, i) => { p.connected = this.seats[i].connected; });
     if (this.game && this.game.phase === 'playing') this.afterChange(true); else if (this.game) this.broadcastState(); else this.broadcastLobby();
@@ -54,18 +56,18 @@ export class GameHost {
   persist() { if (this.onPersist) this.onPersist(this.serialize()); }
 
   // ---------- 로비 ----------
-  addHuman(name, token) {
+  addHuman(name, token, touch = false) {
     let idx = this.seats.findIndex(s => s.token === token);
     // 다른 브라우저·기기로 다시 들어오면 토큰이 달라지고, 폰에선 옛 연결이 끊긴 걸 늦게 알아채기도 해서 같은 닉네임이면 그 자리를 넘겨준다(방장 자리 제외)
     if (idx < 0) idx = this.seats.findIndex(s => s.type === 'human' && s.token !== 'host' && s.name === name);
     if (idx >= 0) {
-      const s = this.seats[idx]; s.token = token; s.connected = true;
+      const s = this.seats[idx]; s.token = token; s.connected = true; s.touch = !!touch;   // 다른 기기로 다시 들어오면 그 기기 기준
       if (this.game) { this.game.players[idx].connected = true; this.afterChange(); } else this.broadcastLobby();
       return idx;
     }
     if (this.game) return IN_GAME;
     if (this.seats.length >= 4) return -1;
-    this.seats.push({ name, type: 'human', token, connected: true });
+    this.seats.push({ name, type: 'human', token, connected: true, touch: !!touch });
     this.broadcastLobby();
     return this.seats.length - 1;
   }
@@ -79,12 +81,17 @@ export class GameHost {
     if (this.game || idx === 0) return;
     this.seats.splice(idx, 1); this.broadcastLobby();
   }
-  setTurnLimit(sec) { const s = Math.round(Number(sec)); this.turnLimit = s >= TURN_LIMIT_RANGE[0] && s <= TURN_LIMIT_RANGE[1] ? s : 0; this.broadcastLobby(); }
+  setTurnLimit(sec) { this.turnLimit = validLimit(sec); this.broadcastLobby(); }
+  setTouchLimit(sec) { this.touchLimit = sec == null ? null : validLimit(sec); this.broadcastLobby(); }
+  /** 기기를 잘못 알아봤을 때 방장이 PC·폰을 바꿔 준다 */
+  setTouch(seat, on) { const s = this.seats[seat]; if (this.game || !s || s.type !== 'human') return; s.touch = !!on; this.broadcastLobby(); }
+  /** 그 자리 사람의 한 차례 제한시간(초, 0은 없음) */
+  limitFor(seat) { const s = this.seats[seat]; return s && s.touch && this.touchLimit != null ? this.touchLimit : this.turnLimit; }
   setItems(n) { if (this.game) return; this.items = ITEM_COUNTS.includes(n) ? n : 0; this.broadcastLobby(); }
   setEvents(n) { if (this.game) return; this.events = EVENT_GAPS.includes(n) ? n : 0; this.broadcastLobby(); }
   setHandSize(n) { if (this.game) return; this.handSize = HAND_SIZES.includes(n) ? n : 14; this.broadcastLobby(); }
   lobbyState() {
-    return { t: 'lobby', players: this.seats.map(s => ({ name: s.name, type: s.type, connected: s.connected, level: s.level, wins: s.wins || 0 })), turnLimit: this.turnLimit, handSize: this.handSize, items: this.items, events: this.events };
+    return { t: 'lobby', players: this.seats.map(s => ({ name: s.name, type: s.type, connected: s.connected, level: s.level, wins: s.wins || 0, touch: !!s.touch })), turnLimit: this.turnLimit, touchLimit: this.touchLimit, handSize: this.handSize, items: this.items, events: this.events };
   }
   broadcastLobby() { const l = this.lobbyState(); this.seats.forEach((s, i) => s.type === 'human' && this.send(i, l)); this.persist(); }
 
@@ -93,7 +100,7 @@ export class GameHost {
     if (!this.canStart()) return false;
     const totals = this._totals || [];
     const first = randomFirst ? Math.floor(Math.random() * this.seats.length) : 0;
-    this.game = createGame(this.seats.map((s, i) => ({ name: s.name, type: s.type, level: s.level, total: totals[i] || 0, wins: s.wins || 0 })), rng, { round: this.round + 1, first, handSize: this.handSize, items: this.items > 0, itemCount: this.items, timed: this.turnLimit > 0, events: this.events > 0, eventEvery: this.events });
+    this.game = createGame(this.seats.map((s, i) => ({ name: s.name, type: s.type, level: s.level, total: totals[i] || 0, wins: s.wins || 0 })), rng, { round: this.round + 1, first, handSize: this.handSize, items: this.items > 0, itemCount: this.items, timed: this.turnLimit > 0 || this.touchLimit > 0, events: this.events > 0, eventEvery: this.events });
     this.game.players.forEach((p, i) => { p.connected = this.seats[i].connected; });
     this.afterChange(true);
     return true;
@@ -209,7 +216,7 @@ export class GameHost {
   }
   /** 끊긴 사람 차례: 폰에서 잠깐 다른 앱을 봐도 차례가 날아가지 않게 기다리다가, 그래도 안 오면 대신 뽑는다. 제한시간이 있으면 그 타이머에 맡긴다 */
   awayDraw() {
-    if (this.turnLimit) return;
+    if (this.limitFor(this.game.turn)) return;
     const g = this.game, p = current(g), no = g.turnNo;
     this.setTimeout(() => {
       if (this.game !== g || g.phase !== 'playing' || g.turnNo !== no || current(g) !== p || p.connected !== false) return;
@@ -220,7 +227,7 @@ export class GameHost {
   armTimer() {
     this.clearTimer();
     const g = this.game;
-    const limit = this.turnLimit;
+    const limit = this.limitFor(g.turn);
     if (!limit || current(g).type === 'cpu') { this.deadline = null; return; }
     this.runTimer(limit * 1000 + (g.event && g.event.from === g.turnNo ? EVENT_TURN_DELAY : 0));   // 이벤트 룰렛 보는 시간만큼 더 줌
   }

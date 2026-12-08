@@ -67,6 +67,18 @@ test('로비에서 한 명 나간 뒤 들어온 4번째도 제자리에서 행�
   [b, c, d].forEach(x => x.s.destroy()); host.destroy();
 });
 
+test('폰(터치 기기)으로 들어오면 방장 쪽 자리에 폰으로 표시된다', async () => {
+  const host = new HostSession({ name: '방장', touch: false, onLobby() {}, onState() {}, onError() {} });
+  await tick();
+  const p = { seat: -1 };
+  p.s = new ClientSession({ code: host.code, name: '폰', token: 'tp', touch: true, onLobby() {}, onState() {}, onError() {}, onJoined: j => { p.seat = j.seat; } });
+  const c = mkClient(host.code, 'PC', 'tc');
+  await tick(60);
+  assert.deepEqual(host.host.seats.map(x => !!x.touch), [false, true, false]);
+  assert.deepEqual(host.host.lobbyState().players.map(x => x.touch), [false, true, false]);
+  p.s.destroy(); c.s.destroy(); host.destroy();
+});
+
 test('연결이 끊기면 같은 토큰으로 자동 재접속해 자리를 되찾고 행동이 다시 먹는다', async () => {
   const host = new HostSession({ name: '방장', onLobby() {}, onState() {}, onError() {} });
   await tick();

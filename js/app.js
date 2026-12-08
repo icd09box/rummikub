@@ -10,13 +10,18 @@ const screens = ['setup', 'lobby', 'handoff', 'game', 'over'];
 function show(name) {
   for (const s of screens) $(s).classList.toggle('hidden', s !== name); document.body.classList.toggle('in-game', name === 'game');
   if (name === 'setup') resetChat();
-  $('chatBtn').classList.toggle('hidden', !(session && mode !== 'local' && name !== 'setup' && name !== 'lobby'));   // 대기방은 화면 안에 대화 칸이 있다
+  const online = session && mode !== 'local';
+  $('chatBtn').classList.toggle('hidden', !(online && name !== 'setup' && (name !== 'lobby' || isWide())));   // 폰 대기방은 화면 안에 대화 칸이 있다
+  // PC는 오른쪽에 작은 채팅창을 띄워 둔다(✕로 접으면 기억)
+  if (online && (name === 'lobby' || name === 'game') && isWide() && !prefs.chatMin && !chatOpen()) toggleChat(true, false);
 }
 // 실제로 보이는 높이. 100dvh는 안드로이드 하단 내비게이션 바까지 포함하는 경우가 있다
 function setAppH() { document.documentElement.style.setProperty('--app-h', Math.round(window.visualViewport ? visualViewport.height : innerHeight) + 'px'); }
 setAppH(); addEventListener('resize', setAppH); window.visualViewport && visualViewport.addEventListener('resize', setAppH);
 function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
 
+// 폰·태블릿(손가락으로 조작)은 타일 옮기기가 느려서 방장이 제한시간을 따로 줄 수 있다
+const IS_TOUCH = !!(window.matchMedia && matchMedia('(pointer: coarse)').matches);
 let mode = 'local';        // local | host | client
 let session = null;        // HostSession | ClientSession
 let game = null;           // local 모드 전용
@@ -96,7 +101,7 @@ function startHost(name, restore = null) {
   show('lobby');
   try {
     session = new HostSession({
-      name, restore, code: restore ? null : (loadRoomPref().host || {}).code,
+      name, restore, code: restore ? null : (loadRoomPref().host || {}).code, touch: IS_TOUCH,
       onIdle: () => {
         showNotice('30분 동안 아무 움직임이 없어요. 2분 뒤에 방을 닫아요.', '계속하기', () => session && session.touch());
         setTimeout(() => { if (session && Date.now() - session.lastActive >= 30 * 60 * 1000) { session.destroy(); session = null; view = null; hideNotice(); show('setup'); checkResume(); } }, 2 * 60 * 1000);
@@ -160,7 +165,7 @@ $('joinBtn').addEventListener('click', () => {
   $('lobbyStatus').textContent = '방에 들어가는 중…'; $('lobbyPlayers').innerHTML = ''; $('turnLimitView').textContent = '';
   show('lobby');
   session = new ClientSession({
-    code, name, token,
+    code, name, token, touch: IS_TOUCH,
     onVersion: () => showNotice('방장과 앱 버전이 달라요. 새로고침하면 맞춰져요.', '새로고침', () => location.reload()),
     onJoined: () => { $('lobbyStatus').textContent = '들어왔어요. 방장이 시작하길 기다리는 중…'; },
     onLobby: renderLobby,
@@ -208,19 +213,26 @@ function renderLobby(lobby) {
   const isHost = mode === 'host';
   $('lobbyPlayers').innerHTML = lobby.players.map((p, i) => `
     <div class="p">
-      <span>${i + 1}. ${esc(p.name)}${p.type === 'cpu' ? ' <small>컴퓨터</small>' : ''}${p.wins ? ` <span class="wins">🏆${p.wins}</span>` : ''}${p.connected ? '' : ' <small>(끊김)</small>'}</span>
+      <span>${i + 1}. ${esc(p.name)}${p.type === 'cpu' ? ' <small>컴퓨터</small>' : isHost ? ` <button class="mini dev" data-dev="${i}" title="PC·폰 바꾸기">${p.touch ? '📱' : '💻'}</button>` : ` <small>${p.touch ? '📱' : '💻'}</small>`}${p.wins ? ` <span class="wins">🏆${p.wins}</span>` : ''}${p.connected ? '' : ' <small>(끊김)</small>'}</span>
       ${isHost && i > 0 ? `<button class="mini" data-remove="${i}">내보내기</button>` : ''}
     </div>`).join('');
   $('lobbyPlayers').querySelectorAll('[data-remove]').forEach(b => b.addEventListener('click', () => session.removeSeat(Number(b.dataset.remove))));
+  $('lobbyPlayers').querySelectorAll('[data-dev]').forEach(b => b.addEventListener('click', () => { const i = Number(b.dataset.dev); session.setTouch(i, !lobby.players[i].touch); }));
   $('hostControls').classList.toggle('hidden', !isHost);
   const preset = [0, 30, 60, 120].includes(lobby.turnLimit) && !customTurn;
   $('turnLimit').value = preset ? String(lobby.turnLimit) : 'custom';
   $('turnLimitCustom').classList.toggle('hidden', preset);
   if (!preset && lobby.turnLimit && document.activeElement !== $('turnLimitCustom')) $('turnLimitCustom').value = lobby.turnLimit;
+  const tPreset = !customTouch && (lobby.touchLimit == null || [0, 30, 60, 90, 120, 180].includes(lobby.touchLimit));
+  $('touchLimit').value = tPreset ? (lobby.touchLimit == null ? 'same' : String(lobby.touchLimit)) : 'custom';
+  $('touchLimitCustom').classList.toggle('hidden', tPreset);
+  if (!tPreset && lobby.touchLimit && document.activeElement !== $('touchLimitCustom')) $('touchLimitCustom').value = lobby.touchLimit;
   $('handSize').value = String(lobby.handSize || 14);
   $('itemsMode').value = String(lobby.items || 0); $('eventsMode').value = String(lobby.events || 0);
   const hand = lobby.handSize || 14, cap = maxHandSize(Math.max(2, lobby.players.length));
-  $('turnLimitView').textContent = `${lobby.turnLimit ? `턴 제한 ${lobby.turnLimit}초` : '턴 제한 없음'} · 처음 타일 ${hand}장${hand > cap ? ` (${lobby.players.length}명이라 ${cap}장씩)` : ''}${lobby.items ? ` · 아이템 ${lobby.items}개씩` : ''}${lobby.events ? ` · 이벤트 룰렛 ${lobby.events}바퀴마다` : ''}`;
+  const sec = s => (s ? `${s}초` : '없음');
+  const limits = lobby.touchLimit == null || lobby.touchLimit === lobby.turnLimit ? (lobby.turnLimit ? `턴 제한 ${lobby.turnLimit}초` : '턴 제한 없음') : `턴 제한 💻 ${sec(lobby.turnLimit)} · 📱 ${sec(lobby.touchLimit)}`;
+  $('turnLimitView').textContent = `${limits} · 처음 타일 ${hand}장${hand > cap ? ` (${lobby.players.length}명이라 ${cap}장씩)` : ''}${lobby.items ? ` · 아이템 ${lobby.items}개씩` : ''}${lobby.events ? ` · 이벤트 룰렛 ${lobby.events}바퀴마다` : ''}`;
   if (isHost) {
     const n = lobby.players.length;
     $('lobbyStart').disabled = n < 2;
@@ -241,6 +253,20 @@ $('turnLimitCustom').addEventListener('change', () => {
   const s = Math.min(600, Math.max(10, n));
   $('turnLimitCustom').value = s;
   session.setTurnLimit(s);
+});
+let customTouch = false;
+$('touchLimit').addEventListener('change', () => {
+  const v = $('touchLimit').value;
+  customTouch = v === 'custom';
+  if (customTouch) { $('touchLimitCustom').classList.remove('hidden'); $('touchLimitCustom').focus(); return; }
+  session.setTouchLimit(v === 'same' ? null : Number(v));
+});
+$('touchLimitCustom').addEventListener('change', () => {
+  const n = Math.round(Number($('touchLimitCustom').value));
+  if (!n) return;
+  const s = Math.min(600, Math.max(10, n));
+  $('touchLimitCustom').value = s;
+  session.setTouchLimit(s);
 });
 $('handSize').addEventListener('change', () => session.setHandSize(Number($('handSize').value)));
 $('itemsMode').addEventListener('change', () => session.setItems(Number($('itemsMode').value)));
@@ -1053,6 +1079,7 @@ let chatItems = [], chatSeen = 0, chatUnread = 0;
 function myName() { return session ? session.name : ''; }
 function chatOpen() { return !$('chatPanel').classList.contains('hidden'); }
 function inLobby() { return !$('lobby').classList.contains('hidden'); }
+function isWide() { return matchMedia('(min-width: 721px)').matches; }
 function renderChat() {
   const me = myName();
   const html = chatItems.length
@@ -1068,12 +1095,12 @@ function onChat(items) {
   chatSeen = items.length ? items[items.length - 1].id : chatSeen;
   const history = !chatItems.length && fresh.length > 1;   // 들어오자마자 받은 지난 대화는 띄우지 않음
   chatItems = items;
-  // 이모지 반응처럼 보낸 사람 포함 모두에게 화면 위에 띄운다(대기방은 대화 칸이 늘 보여서 안 띄움)
-  const lobby = inLobby();
-  if (!history && !lobby) fresh.slice(-3).forEach(showChatToast);
+  // 이모지 반응처럼 보낸 사람 포함 모두에게 화면 위에 띄운다(채팅창이나 대기방 대화 칸이 보이고 있으면 안 띄움)
+  const shown = chatOpen() || (inLobby() && !isWide());
+  if (!history && !shown) fresh.slice(-3).forEach(showChatToast);
   const others = fresh.filter(it => it.name !== me);
   if (!chatOpen() && others.length) {
-    if (!lobby) chatUnread += others.length;
+    if (!shown) chatUnread += others.length;
     if (!history) { try { navigator.vibrate && navigator.vibrate(30); } catch {} }
   }
   renderChat();
@@ -1085,13 +1112,13 @@ function showChatToast(it) {
   $('reactions').appendChild(el);
   setTimeout(() => el.remove(), 4000);
 }
-function toggleChat(open = !chatOpen()) {
+function toggleChat(open = !chatOpen(), focus = true) {
   $('chatPanel').classList.toggle('hidden', !open);
-  if (open) { chatUnread = 0; renderChat(); $('emojiBar').classList.add('hidden'); if (matchMedia('(pointer: fine)').matches) setTimeout(() => $('chatInput').focus(), 0); }   // 폰은 키보드가 화면을 가려서 읽기만 할 땐 안 띄움
+  if (open) { chatUnread = 0; renderChat(); $('emojiBar').classList.add('hidden'); if (focus && matchMedia('(pointer: fine)').matches) setTimeout(() => $('chatInput').focus(), 0); }   // 폰은 키보드가 화면을 가려서 읽기만 할 땐 안 띄움
 }
 function resetChat() { chatItems = []; chatSeen = 0; chatUnread = 0; $('chatPanel').classList.add('hidden'); renderChat(); }
-$('chatBtn').addEventListener('click', () => toggleChat());
-$('chatClose').addEventListener('click', () => toggleChat(false));
+$('chatBtn').addEventListener('click', () => { toggleChat(); if (isWide()) { prefs.chatMin = !chatOpen(); savePrefs(); } });
+$('chatClose').addEventListener('click', () => { toggleChat(false); if (isWide()) { prefs.chatMin = true; savePrefs(); } });
 for (const [form, input] of [['chatForm', 'chatInput'], ['lobbyChatForm', 'lobbyChatInput']]) {
   $(form).addEventListener('submit', e => {
     e.preventDefault();
@@ -1102,7 +1129,7 @@ for (const [form, input] of [['chatForm', 'chatInput'], ['lobbyChatForm', 'lobby
   });
 }
 renderChat();
-document.addEventListener('pointerdown', e => { if (chatOpen() && !e.target.closest('#chatPanel') && !e.target.closest('#chatBtn') && !e.target.closest('.reaction.chat')) toggleChat(false); });
+document.addEventListener('pointerdown', e => { if (chatOpen() && !isWide() && !e.target.closest('#chatPanel') && !e.target.closest('#chatBtn') && !e.target.closest('.reaction.chat')) toggleChat(false); });
 
 function showReaction(r) {
   const el = document.createElement('div'); el.className = 'reaction';
