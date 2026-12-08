@@ -10,7 +10,7 @@ const screens = ['setup', 'lobby', 'handoff', 'game', 'over'];
 function show(name) {
   for (const s of screens) $(s).classList.toggle('hidden', s !== name); document.body.classList.toggle('in-game', name === 'game');
   if (name === 'setup') resetChat();
-  $('chatBtn').classList.toggle('hidden', !(session && mode !== 'local' && name !== 'setup'));
+  $('chatBtn').classList.toggle('hidden', !(session && mode !== 'local' && name !== 'setup' && name !== 'lobby'));   // 대기방은 화면 안에 대화 칸이 있다
 }
 // 실제로 보이는 높이. 100dvh는 안드로이드 하단 내비게이션 바까지 포함하는 경우가 있다
 function setAppH() { document.documentElement.style.setProperty('--app-h', Math.round(window.visualViewport ? visualViewport.height : innerHeight) + 'px'); }
@@ -1052,12 +1052,13 @@ document.addEventListener('click', e => { if (!e.target.closest('#emojiBar') && 
 let chatItems = [], chatSeen = 0, chatUnread = 0;
 function myName() { return session ? session.name : ''; }
 function chatOpen() { return !$('chatPanel').classList.contains('hidden'); }
+function inLobby() { return !$('lobby').classList.contains('hidden'); }
 function renderChat() {
   const me = myName();
-  $('chatList').innerHTML = chatItems.length
+  const html = chatItems.length
     ? chatItems.map(it => `<div class="msg${it.name === me ? ' mine' : ''}"><b>${esc(it.name)}</b><span>${esc(it.text)}</span></div>`).join('')
     : '<p class="muted small">아직 대화가 없어요.</p>';
-  $('chatList').scrollTop = $('chatList').scrollHeight;
+  for (const id of ['chatList', 'lobbyChatList']) { $(id).innerHTML = html; $(id).scrollTop = $(id).scrollHeight; }
   $('chatBadge').textContent = chatUnread > 9 ? '9+' : String(chatUnread);
   $('chatBadge').classList.toggle('hidden', !chatUnread);
 }
@@ -1067,11 +1068,12 @@ function onChat(items) {
   chatSeen = items.length ? items[items.length - 1].id : chatSeen;
   const history = !chatItems.length && fresh.length > 1;   // 들어오자마자 받은 지난 대화는 띄우지 않음
   chatItems = items;
-  // 이모지 반응처럼 보낸 사람 포함 모두에게 화면 위에 띄운다
-  if (!history) fresh.slice(-3).forEach(showChatToast);
+  // 이모지 반응처럼 보낸 사람 포함 모두에게 화면 위에 띄운다(대기방은 대화 칸이 늘 보여서 안 띄움)
+  const lobby = inLobby();
+  if (!history && !lobby) fresh.slice(-3).forEach(showChatToast);
   const others = fresh.filter(it => it.name !== me);
   if (!chatOpen() && others.length) {
-    chatUnread += others.length;
+    if (!lobby) chatUnread += others.length;
     if (!history) { try { navigator.vibrate && navigator.vibrate(30); } catch {} }
   }
   renderChat();
@@ -1090,13 +1092,16 @@ function toggleChat(open = !chatOpen()) {
 function resetChat() { chatItems = []; chatSeen = 0; chatUnread = 0; $('chatPanel').classList.add('hidden'); renderChat(); }
 $('chatBtn').addEventListener('click', () => toggleChat());
 $('chatClose').addEventListener('click', () => toggleChat(false));
-$('chatForm').addEventListener('submit', e => {
-  e.preventDefault();
-  const text = $('chatInput').value.trim();
-  if (!text || !session) return;
-  session.dispatch({ type: 'chat', text });
-  $('chatInput').value = '';
-});
+for (const [form, input] of [['chatForm', 'chatInput'], ['lobbyChatForm', 'lobbyChatInput']]) {
+  $(form).addEventListener('submit', e => {
+    e.preventDefault();
+    const text = $(input).value.trim();
+    if (!text || !session) return;
+    session.dispatch({ type: 'chat', text });
+    $(input).value = '';
+  });
+}
+renderChat();
 document.addEventListener('pointerdown', e => { if (chatOpen() && !e.target.closest('#chatPanel') && !e.target.closest('#chatBtn') && !e.target.closest('.reaction.chat')) toggleChat(false); });
 
 function showReaction(r) {
