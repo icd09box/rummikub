@@ -22,11 +22,12 @@ export class GameHost {
    */
   constructor(send, timers = {}) {
     this.send = send;
-    this.setTimeout = timers.setTimeout || ((f, ms) => setTimeout(f, ms));
+    // 테스트(node)에서 끊긴 사람 2분 대기 같은 타이머가 프로세스를 붙잡지 않게
+    this.setTimeout = timers.setTimeout || ((f, ms) => { const t = setTimeout(f, ms); if (t && t.unref) t.unref(); return t; });
     this.clearTimeout = timers.clearTimeout || (id => clearTimeout(id));
     this.seats = [];       // { name, type:'human'|'cpu', token, connected, level }
     this.game = null;
-    this.turnLimit = 0;    // 초, 0 = 없음
+    this.turnLimit = 30;    // 초, 0 = 없음
     this.touchLimit = null;   // 폰(터치 기기) 사람의 제한시간. null이면 turnLimit과 같게, 0은 없음
     this.handSize = 14;
     this.items = 0;   // 한 사람이 처음 받는 아이템 수(0이면 끔). 그중 공격 몫은 자리마다 seats[].atk

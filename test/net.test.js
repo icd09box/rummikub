@@ -51,7 +51,7 @@ test('로비에서 한 명 나간 뒤 들어온 4번째도 제자리에서 행�
   const c = mkClient(code, 'C', 'tc'), d = mkClient(code, 'D', 'td');
   await tick(60);
   assert.equal(host.host.seats.map(s => s.name).join(','), '방장,B,C,D');
-  host.start(); await tick(60);
+  host.setTurnLimit(0); host.start(); await tick(60);
   // 각자 받은 view.seat 이 실제 자리와 같아야 함
   assert.equal(b.views.at(-1).seat, 1); assert.equal(c.views.at(-1).seat, 2); assert.equal(d.views.at(-1).seat, 3);
   // 차례대로 뽑기: 방장 → B → C → D
@@ -84,7 +84,7 @@ test('연결이 끊기면 같은 토큰으로 자동 재접속해 자리를 되�
   await tick();
   const a = mkClient(host.code, 'A', 'ta');
   await tick(60);
-  host.start(); await tick(40);
+  host.setTurnLimit(0); host.start(); await tick(40);
   host.dispatch({ type: 'draw' }); await tick(40);
   assert.equal(host.host.game.turn, 1);
   // 끊김
@@ -103,7 +103,7 @@ test('온라인: 추천대로 내기와 같은 순서의 move 묶음이 방장�
   const host = new HostSession({ name: '방장', onLobby() {}, onState() {}, onError() {} });
   await tick();
   const a = mkClient(host.code, 'A', 'ta'); await tick(60);
-  host.addCpu(); host.start(); await tick(40);
+  host.addCpu(); host.setTurnLimit(0); host.start(); await tick(40);
   // 방장 차례: 손패를 30점짜리로 교체
   const g = host.host.game; const p = g.players[0];
   const mk = (c, n, id) => ({ id, color: c, num: n, joker: false });
@@ -123,7 +123,7 @@ test('방장 저장본: 게임 중엔 localStorage에 남고, 복구하면 같�
   const host = new HostSession({ name: '방장', storage, onLobby() {}, onState() {}, onError() {} });
   await tick();
   const c = mkClient(host.code, 'B', 'tokB'); await tick();
-  host.addCpu(); host.start(); await tick();
+  host.addCpu(); host.setTurnLimit(0); host.start(); await tick();
   const save = loadHostSave(storage);
   assert.ok(save && save.code === host.code && save.state.game.phase === 'playing');
   // 방장이 새로고침: 옛 peer 사라짐(저장본은 남아야 함)
@@ -148,7 +148,7 @@ test('게임 중: 새 닉네임은 거절, 같은 닉네임은 다른 기기에�
   await tick();
   const b = mkClient(host.code, 'B', 'tokB'); const bClosed = []; b.s.onClosed = m => bClosed.push(m);
   await tick();
-  host.start(); await tick();
+  host.setTurnLimit(0); host.start(); await tick();
   const c = mkClient(host.code, 'C', 'tokC'); const cClosed = []; c.s.onClosed = m => cClosed.push(m);
   await tick(40);
   assert.equal(c.seat, -1); assert.equal(cClosed.length, 1); assert.ok(c.s.destroyed);

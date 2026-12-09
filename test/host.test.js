@@ -164,7 +164,7 @@ test('게임 중엔 새 사람은 못 들어오고, 같은 닉네임이면 옛 �
 
 test('끊긴 사람 차례는 2분 기다렸다가 대신 뽑고, 그 사이 돌아오면 그대로 이어 한다(제한시간이 있으면 그 타이머에 맡김)', () => {
   const { h, timers } = mkHost();
-  h.addHuman('A', 'host'); h.addHuman('B', 'tb'); h.start(seeded);
+  h.addHuman('A', 'host'); h.addHuman('B', 'tb'); h.setTurnLimit(0); h.start(seeded);
   h.applyAction(0, { type: 'draw' });   // B 차례
   const n = h.game.players[1].rack.length;
   const k = timers.length;

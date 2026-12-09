@@ -377,6 +377,21 @@ body.is-dragging .chat-panel { pointer-events: none; opacity: .25; }   /* 타일
 .lobby-card #hostControls select { width: auto; margin: 0; padding: 8px 30px 8px 12px; }
 .lobby-card .row { display: flex; gap: 8px; }
 .lobby-card .row button { flex: 1; padding: 13px; font-size: 15px; border-radius: 12px; }
+/* PC 대기방은 왼쪽 방 코드·QR, 오른쪽 사람·설정 두 칸으로 나눠 창 높이 안에 들어오게 */
+@media (min-width: 721px) {
+  .lobby-card { width: min(740px, calc(100% - 32px)); display: flex; gap: 24px; align-items: flex-start; }
+  .lobby-left { flex: 0 0 220px; min-width: 0; }
+  #lobbyLink { overflow-wrap: anywhere; }
+  .lobby-right { flex: 1; min-width: 0; }
+  .lobby-right > .lobby-section:first-child { margin-top: 0; }
+  .lobby-card #hostControls label { margin: 0 0 6px; }
+  .lobby-card #hostControls select { padding: 6px 30px 6px 12px; }
+  .lobby-card #hostControls input { padding: 6px 10px; }
+  .lobby-card .players .p { padding: 8px 12px; }
+}
+@media (min-width: 1040px) {
+  body:has(#chatPanel:not(.hidden)) #lobby { padding-right: 282px; }   /* 오른쪽 채팅창이 사람 목록을 가리지 않게 */
+}
 .ghost-btn { width: 100%; margin-top: 10px; background: transparent; border-color: transparent; color: var(--muted); padding: 12px; }
 .over-card .trophy { font-size: 56px; line-height: 1; margin: 6px 0 4px; }
 .over-card h2 { margin: 0 0 12px; font-size: 24px; }
