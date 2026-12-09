@@ -98,7 +98,7 @@ $('startBtn').addEventListener('click', () => {
 });
 
 function startHost(name, restore = null) {
-  mode = 'host'; playNo++; selected.clear(); customTurn = false; customEvents = false;
+  mode = 'host'; playNo++; selected.clear(); customTurn = false; customEvents = false; customItems = false;
   $('lobbyCode').textContent = '연결 중…'; $('qr').innerHTML = '';
   show('lobby');
   try {
@@ -231,7 +231,10 @@ function renderLobby(lobby) {
   if (!tPreset && lobby.touchLimit && document.activeElement !== $('touchLimitCustom')) $('touchLimitCustom').value = lobby.touchLimit;
   $('handSize').value = String(lobby.handSize || 14);
   const items = lobby.items || 0;
-  $('itemCount').value = String(items);
+  const iPreset = !customItems && [0, 1, 2, 3, 4].includes(items);
+  $('itemCount').value = iPreset ? String(items) : 'custom';
+  $('itemCustom').classList.toggle('hidden', iPreset);
+  if (!iPreset && items && document.activeElement !== $('itemCustom')) $('itemCustom').value = items;
   const ePreset = !customEvents && [0, 3, 5, 7, 10].includes(lobby.events || 0);
   $('eventsMode').value = ePreset ? String(lobby.events || 0) : 'custom';
   $('eventsCustom').classList.toggle('hidden', ePreset);
@@ -251,7 +254,8 @@ function renderLobby(lobby) {
 function splitHtml(total, atk, mine) {
   const label = a => `⚔️${a}·🛡️${total - a}`;
   if (!mine) return ` <small class="split">${label(atk)}</small>`;
-  const opts = []; for (let a = total; a >= 0; a--) opts.push(`<option value="${a}"${a === atk ? ' selected' : ''}>${label(a)}</option>`);
+  const sideN = side => Object.values(ITEMS).filter(it => it.side === side).length;
+  const opts = []; for (let a = Math.min(total, sideN('atk')); a >= Math.max(0, total - sideN('def')); a--) opts.push(`<option value="${a}"${a === atk ? ' selected' : ''}>${label(a)}</option>`);
   return ` <select class="split" data-split title="내 아이템: 공격·방어 몇 개씩">${opts.join('')}</select>`;
 }
 $('addCpuBtn').addEventListener('click', () => session.addCpu($('cpuLevel').value));
@@ -283,7 +287,19 @@ $('touchLimitCustom').addEventListener('change', () => {
   session.setTouchLimit(s);
 });
 $('handSize').addEventListener('change', () => session.setHandSize(Number($('handSize').value)));
-$('itemCount').addEventListener('change', () => session.setItems(Number($('itemCount').value)));
+let customItems = false;
+$('itemCount').addEventListener('change', () => {
+  customItems = $('itemCount').value === 'custom';
+  if (customItems) { $('itemCustom').classList.remove('hidden'); $('itemCustom').focus(); return; }
+  session.setItems(Number($('itemCount').value));
+});
+$('itemCustom').addEventListener('change', () => {
+  const n = Math.round(Number($('itemCustom').value));
+  if (!n) return;
+  const s = Math.min(Object.keys(ITEMS).length, Math.max(1, n));
+  $('itemCustom').value = s;
+  session.setItems(s);
+});
 let customEvents = false;
 $('eventsMode').addEventListener('change', () => {
   customEvents = $('eventsMode').value === 'custom';
@@ -866,7 +882,7 @@ function render(cpuView = false) {
     if (lt.placed.length) {
       const names = lt.placed.map(tileName).join(', ');
       banner.innerHTML = `<b>${esc(lt.name)}</b>이(가) 방금 냄: <span class="lt-tiles">${esc(names)}</span> (${lt.placed.length}장)${lt.meldValue != null ? ` · 처음 30점 내기 ${lt.meldValue}점` : ''}${lt.rearranged ? ' · 바닥 묶음도 다시 짬' : ''}`;
-    } else banner.innerHTML = `<b>${esc(lt.name)}</b>이(가) ${lt.stopped ? '강제 종료로 차례를 넘김' : lt.drew ? '못 내서 한 장 뽑음' : '넘김'}`;
+    } else banner.innerHTML = `<b>${esc(lt.name)}</b>이(가) ${lt.stopped ? '강제 종료로 차례를 넘김' : lt.rewound ? '⏪ 되돌리기에 걸려 마지막 수가 취소됨' : lt.drew ? '못 내서 한 장 뽑음' : '넘김'}`;
   } else banner.textContent = '다른 사람이 낸 수가 여기 보여요';   // 줄이 생겼다 없어지면 바닥·버튼 위치가 흔들려서 늘 켜 둔다
   banner.classList.toggle('empty', !(lt && lt.seat !== v.seat));
   banner.classList.remove('hidden');

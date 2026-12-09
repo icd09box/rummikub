@@ -185,7 +185,7 @@ test('끊긴 사람 차례는 2분 기다렸다가 대신 뽑고, 그 사이 돌
   assert.ok(t2.some(t => t.ms === 30000));
 });
 
-test('아이템 개수: 방장은 한 사람당 0~4개, 공격·방어 몫은 각자 고르고(안 고르면 반반), 게임 중엔 못 바꾼다', () => {
+test('아이템 개수: 방장은 한 사람당 0~아이템 종류 수, 공격·방어 몫은 각자 고르고(안 고르면 반반), 게임 중엔 못 바꾼다', () => {
   const { h, sent } = mkHost(); h.addHuman('A', 'host'); h.addHuman('B', 'tb'); h.addCpu('easy');
   h.setItems(3);
   const lobby = () => sent.filter(x => x.msg.t === 'lobby').at(-1).msg;
@@ -193,10 +193,13 @@ test('아이템 개수: 방장은 한 사람당 0~4개, 공격·방어 몫은 �
   assert.deepEqual(lobby().players.map(p => p.atk), [1, 1, 0]);
   assert.ok(h.applyAction(1, { type: 'split', atk: 3 }).ok);
   assert.equal(h.applyAction(2, { type: 'split', atk: 1 }).ok, false);   // 컴퓨터 자리
-  assert.equal(h.applyAction(0, { type: 'split', atk: 9 }).ok, false);
+  assert.equal(h.applyAction(0, { type: 'split', atk: 99 }).ok, false);
   assert.deepEqual(lobby().players.map(p => p.atk), [1, 3, 0]);
   h.setItems(2); assert.deepEqual(lobby().players.map(p => p.atk), [1, 2, 0]);   // 총수를 줄이면 그 안으로
-  h.setItems(7); assert.equal(h.items, 0);
+  const all = Object.keys(ITEMS).length, defN = Object.values(ITEMS).filter(it => it.side === 'def').length;
+  h.setItems(all); assert.equal(h.items, all);   // 직접 입력: 종류 수까지
+  assert.deepEqual(lobby().players.map(p => p.atk), [all - defN, all - defN, 0]);   // 다 받으면 공격 몫은 공격 아이템 수로 정해진다
+  h.setItems(all + 1); assert.equal(h.items, 0);
   h.start(seeded); assert.equal(h.game.itemsOn, false);
   const { h: h2 } = mkHost(); h2.addHuman('A', 'host'); h2.addHuman('B', 'tb');
   h2.setItems(4); h2.applyAction(0, { type: 'split', atk: 3 }); h2.applyAction(1, { type: 'split', atk: 0 });

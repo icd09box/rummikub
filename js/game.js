@@ -27,6 +27,7 @@ export const ITEMS = {
   freeze: { icon: '🧊', name: '얼리기', side: 'atk', when: 'theirs', desc: '상대 차례에 써요. 상대 손 타일 2장(무작위)을 이번 차례에 못 내게 해요' },
   fog: { icon: '🌫️', name: '안개', side: 'atk', when: 'theirs', desc: '상대 차례에 써요. 상대 화면의 바닥이 8초 동안 뿌옇게 보여요' },
   shield: { icon: '🛡️', name: '방패', side: 'def', when: 'auto', desc: '들고만 있으면 상대 아이템을 1번 막아요' },
+  rewind: { icon: '⏪', name: '되돌리기', side: 'def', when: 'auto', desc: '들고만 있으면, 상대가 마지막 타일을 내 이기려 할 때 그 차례를 되돌려요(낸 타일은 손으로, 차례는 넘어감)' },
   mirror: { icon: '🪞', name: '반사', side: 'def', when: 'auto', desc: '들고만 있으면 상대 아이템을 1번 막고, 쓴 사람이 1장 먹어요' },
 };
 const ITEM_KEYS = Object.keys(ITEMS);
@@ -186,6 +187,10 @@ export function endTurn(g) {
   const p = current(g);
   const r = checkTurn(g);
   if (!r.ok) return r;
+  if (p.rack.length === 0) {
+    const holder = g.players.find(o => o !== p && (o.items || []).includes('rewind'));
+    if (holder) return rewind(g, p, holder);
+  }
   const placedIds = new Set(g.snapshot.rack.filter(t => !p.rack.includes(t)).map(t => t.id));
   const placed = g.table.flat().filter(t => placedIds.has(t.id));
   const names = placed.map(tileLabel).join(', ');
@@ -194,6 +199,18 @@ export function endTurn(g) {
   if (!p.hasMelded) { p.hasMelded = true; g.log.push(`${p.name} 처음 30점 내기 성공 (${r.meldValue}점): ${names}`); }
   else g.log.push(`${p.name} 냄: ${names}`);
   if (p.rack.length === 0) return finish(g, p);
+  advance(g);
+  return { ok: true };
+}
+
+/** ⏪ 되돌리기: 마지막 타일을 내 이기려던 차례를 처음대로 돌리고 차례만 넘긴다(뽑지는 않는다) */
+function rewind(g, p, holder) {
+  holder.items.splice(holder.items.indexOf('rewind'), 1);
+  resetTurn(g);
+  g.lastTurn = { seat: p.id, name: p.name, placed: [], rewound: true, turnNo: ++g.turnNo };
+  const text = `${holder.name}: ⏪ 되돌리기! ${p.name}의 마지막 수를 되돌렸어요`;
+  g.itemEvent = { id: ++g.seq, seat: holder.id, text, notes: { [p.id]: '낸 타일이 다시 손으로 돌아왔어요.' }, fx: 'shake', target: p.id };
+  g.log.push(text);
   advance(g);
   return { ok: true };
 }

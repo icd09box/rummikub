@@ -431,3 +431,17 @@ test('아이템을 아무렇게나 써도 타일은 늘 106장이고 겹치지 �
   }
 });
 
+
+test('되돌리기: 상대가 마지막 타일을 내 이기려 하면 그 차례가 처음대로 돌아가고 차례만 넘어간다', () => {
+  const g = itemGame(), p = g.players[0];
+  p.hasMelded = true; p.rack = [T('red', 11, 1101), T('red', 12, 1102), T('red', 13, 1103)]; g.snapshot.rack = p.rack.slice();
+  g.players[1].items = ['rewind'];
+  moveTiles(g, [1101, 1102, 1103], { kind: 'new' });
+  assert.ok(endTurn(g).ok);
+  assert.equal(g.phase, 'playing'); assert.equal(p.rack.length, 3); assert.equal(g.table.length, 0);
+  assert.equal(g.turn, 1); assert.deepEqual(g.players[1].items, []); assert.ok(g.lastTurn.rewound);
+  assert.ok(g.itemEvent.text.includes('되돌리기'));
+  drawTile(g);   // B 넘김
+  moveTiles(g, [1101, 1102, 1103], { kind: 'new' });
+  assert.ok(endTurn(g).ok); assert.equal(g.phase, 'over');   // 되돌리기를 다 썼으니 이번엔 이긴다
+});
