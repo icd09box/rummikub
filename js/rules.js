@@ -120,7 +120,7 @@ const sameTiles = (a, b) => a.length === b.length && a.every(t => idSet(b).has(t
  * @param {boolean} p.hasMelded          이미 초기 등록을 했는가
  * @returns {{ok:boolean, reason?:string, placed:number, meldValue?:number}}
  */
-export function validateTurn({ tableBefore, tableAfter, rackBefore, rackAfter, hasMelded }) {
+export function validateTurn({ tableBefore, tableAfter, rackBefore, rackAfter, hasMelded, meldMin = INITIAL_MELD_MIN }) {
   // 1. 타일 보존: before(테이블+손패) == after(테이블+손패)
   const beforeIds = [...tableBefore.flat(), ...rackBefore].map(t => t.id).sort();
   const afterIds = [...tableAfter.flat(), ...rackAfter].map(t => t.id).sort();
@@ -166,7 +166,7 @@ export function validateTurn({ tableBefore, tableAfter, rackBefore, rackAfter, h
     if (untouchedBefore.length !== tableBefore.length) {
       return { ok: false, reason: '처음 30점을 내기 전에는 바닥 묶음을 건드릴 수 없어요. 내 타일만으로 내세요.', placed: placedTiles.length };
     }
-    if (meldValue < INITIAL_MELD_MIN) {
+    if (meldValue < meldMin) {
       return { ok: false, reason: `처음 낼 때는 내 타일만으로 합계 ${INITIAL_MELD_MIN}점 이상이어야 해요. (지금 ${meldValue}점)`, placed: placedTiles.length, meldValue };
     }
     return { ok: true, placed: placedTiles.length, meldValue };

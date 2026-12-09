@@ -372,8 +372,6 @@ body.is-dragging .chat-panel { pointer-events: none; opacity: .25; }   /* 타일
 .lobby-card #hostControls label { display: flex; align-items: center; gap: 8px; justify-content: space-between; margin: 0 0 10px; }
 #turnLimitCustom, #touchLimitCustom, #eventsCustom, #itemCustom { width: 84px; flex: 0 0 auto; margin-top: 0; }
 .lobby-card .players .p .dev { padding: 1px 6px; margin-left: 4px; font-size: 14px; vertical-align: middle; }
-.lobby-card .players .p .split { margin-left: 6px; font-size: 13px; vertical-align: middle; }
-.lobby-card .players .p select.split { padding: 2px 4px; width: auto; }
 .lobby-card #hostControls select { width: auto; margin: 0; padding: 8px 30px 8px 12px; }
 .lobby-card .row { display: flex; gap: 8px; }
 .lobby-card .row button { flex: 1; padding: 13px; font-size: 15px; border-radius: 12px; }
@@ -458,7 +456,7 @@ body.light .hero-tiles .tile, body.light .tile { box-shadow: 0 1px 3px rgba(0,0,
 @keyframes flick { 40% { transform: rotate(-22deg); } }
 .wheel.done .pointer { animation: winbob .5s ease-in-out 2; }
 @keyframes winbob { 50% { transform: translateY(-6px); } }
-.wheel .confetti, .ladder .confetti { position: absolute; left: 50%; top: 50%; width: 8px; height: 12px; margin: -6px 0 0 -4px; border-radius: 2px; pointer-events: none; animation: confetti 1.2s cubic-bezier(.15,.7,.3,1) forwards; }
+.wheel .confetti, .ladder .confetti, .reveal .confetti { position: absolute; left: 50%; top: 50%; width: 8px; height: 12px; margin: -6px 0 0 -4px; border-radius: 2px; pointer-events: none; animation: confetti 1.2s cubic-bezier(.15,.7,.3,1) forwards; }
 @keyframes confetti { 0% { transform: translate(0, 0) rotate(0); opacity: 1; } 100% { transform: translate(var(--x), var(--y)) rotate(var(--r)); opacity: 0; } }
 .ladder { position: relative; width: min(300px, 78vw); margin: 4px auto 0; }
 .ladder svg { width: 100%; display: block; overflow: visible; }
@@ -471,6 +469,37 @@ body.light .hero-tiles .tile, body.light .tile { box-shadow: 0 1px 3px rgba(0,0,
 .ladder .prize rect { stroke: rgba(255,255,255,.5); stroke-width: 1; transition: opacity .3s; }
 .ladder.done .prize:not(.win) { opacity: .35; }
 .ladder.done .prize.win rect { stroke: #fff; stroke-width: 3; }
+/* 판 시작: 주사위·타일 뽑기 */
+.reveal { position: relative; display: flex; justify-content: center; gap: 12px; flex-wrap: wrap; margin: 6px 0 0; }
+.rv { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 10px; border-radius: 12px; background: rgba(255,255,255,.06); min-width: 66px; transition: transform .3s, background .3s; }
+.rv-name { font-size: 13px; font-weight: 700; max-width: 84px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rv-face { display: flex; gap: 4px; min-height: 40px; align-items: center; }
+.die { width: 30px; height: 30px; border-radius: 7px; background: #fff; color: #222; font-weight: 800; font-size: 18px; display: flex; align-items: center; justify-content: center; box-shadow: 0 2px 4px rgba(0,0,0,.4); }
+.die.roll { animation: dieroll .18s linear infinite; }
+@keyframes dieroll { 50% { transform: rotate(18deg) scale(.88); } }
+.rv .tile.back { background: repeating-linear-gradient(45deg, #2f8f3a 0 6px, #267a31 6px 12px); color: transparent; }
+.rv .tile.flip { animation: tileflip .35s ease-out; }
+@keyframes tileflip { from { transform: rotateY(90deg); } }
+.rv-sum { font-size: 12px; color: var(--muted); }
+.rv.win { background: rgba(255,213,74,.22); outline: 2px solid #ffd54a; transform: scale(1.08); }
+/* 판 시작 전 아이템 고르기 */
+.modal.draft .modal-box { max-width: 520px; text-align: left; }
+.modal.draft h3 { margin: 0 0 4px; display: flex; justify-content: space-between; align-items: baseline; }
+.modal.draft h3 small { font-size: 15px; color: var(--accent); }
+.draft-head { font-size: 13px; color: var(--muted); margin: 10px 0 6px; }
+.draft-grid { display: flex; flex-wrap: wrap; gap: 6px; }
+.modal-box .draft-item, .modal-box .draft-foot button { width: auto; margin: 0; }   /* 창 안 버튼은 원래 한 줄 가득이라 칩으로 */
+.draft-item { padding: 6px 10px; border-radius: 18px; font-size: 13px; background: var(--input); border: 1px solid #4a5d4e; color: var(--text); }
+.draft-item.atk.on { background: #7a2b22; border-color: #ff8a7a; color: #fff; }
+.draft-item.def.on { background: #1f4f7a; border-color: #7cc4ff; color: #fff; }
+.draft-item:disabled { opacity: .6; }
+.draft-info { min-height: 2.6em; font-size: 12px; color: var(--muted); margin: 10px 0 6px; line-height: 1.4; }
+.draft-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.draft-foot button { padding: 10px 26px; font-size: 15px; border-radius: 12px; }
+.draft-who { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; font-size: 13px; color: var(--muted); }
+/* 바닥 잠그기를 당한 차례 */
+#table.locked { box-shadow: inset 0 0 0 3px rgba(255,138,122,.55); }
+#table.locked::before { content: '🔒 바닥 잠김 · 내 타일로 새 묶음만 낼 수 있어요'; flex-basis: 100%; font-size: 13px; color: #ffb4a3; }
 .roulette .result.pop { animation: pop .45s cubic-bezier(.2,1.6,.4,1); }
 @keyframes pop { 0% { transform: scale(.5); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
 .roulette .result { margin: 14px 0 0; font-size: 18px; min-height: 2.6em; }

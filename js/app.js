@@ -1,5 +1,5 @@
-import { createGame, current, moveTiles, endTurn, drawTile, resetTurn, undoMove, MIN_PLAYERS, MAX_PLAYERS, runCpuTurn, maxHandSize, ITEMS, EVENTS, ladderWalk } from './game.js';
-import { analyzeSet, COLORS, canExtend, offendingTiles } from './rules.js';
+import { createGame, current, moveTiles, endTurn, drawTile, resetTurn, undoMove, MIN_PLAYERS, MAX_PLAYERS, runCpuTurn, maxHandSize, ITEMS, EVENTS, ladderWalk, ladderRungs, LADDER_COLS } from './game.js';
+import { analyzeSet, COLORS, canExtend, offendingTiles, shuffle } from './rules.js';
 import { EMOJIS } from './host.js';
 import { buildView } from './view.js';
 import { planCpuTurn } from './cpu.js';
@@ -214,11 +214,10 @@ function renderLobby(lobby) {
   const isHost = mode === 'host';
   $('lobbyPlayers').innerHTML = lobby.players.map((p, i) => `
     <div class="p">
-      <span>${i + 1}. ${esc(p.name)}${p.type === 'cpu' ? ' <small>컴퓨터</small>' : isHost ? ` <button class="mini dev" data-dev="${i}" title="PC·폰 바꾸기">${p.touch ? '📱' : '💻'}</button>` : ` <small>${p.touch ? '📱' : '💻'}</small>`}${p.wins ? ` <span class="wins">🏆${p.wins}</span>` : ''}${p.connected ? '' : ' <small>(끊김)</small>'}${lobby.items && p.type !== 'cpu' ? splitHtml(lobby.items, p.atk, i === (session ? session.mySeat : 0)) : ''}</span>
+      <span>${i + 1}. ${esc(p.name)}${p.type === 'cpu' ? ' <small>컴퓨터</small>' : isHost ? ` <button class="mini dev" data-dev="${i}" title="PC·폰 바꾸기">${p.touch ? '📱' : '💻'}</button>` : ` <small>${p.touch ? '📱' : '💻'}</small>`}${p.wins ? ` <span class="wins">🏆${p.wins}</span>` : ''}${p.connected ? '' : ' <small>(끊김)</small>'}</span>
       ${isHost && i > 0 ? `<button class="mini" data-remove="${i}">내보내기</button>` : ''}
     </div>`).join('');
   $('lobbyPlayers').querySelectorAll('[data-remove]').forEach(b => b.addEventListener('click', () => session.removeSeat(Number(b.dataset.remove))));
-  $('lobbyPlayers').querySelectorAll('[data-split]').forEach(s => s.addEventListener('change', () => session.dispatch({ type: 'split', atk: Number(s.value) })));
   $('lobbyPlayers').querySelectorAll('[data-dev]').forEach(b => b.addEventListener('click', () => { const i = Number(b.dataset.dev); session.setTouch(i, !lobby.players[i].touch); }));
   $('hostControls').classList.toggle('hidden', !isHost);
   const preset = [0, 30, 60, 120].includes(lobby.turnLimit) && !customTurn;
@@ -249,14 +248,45 @@ function renderLobby(lobby) {
     $('addCpuBtn').disabled = n >= 4;
     $('lobbyStatus').textContent = n < 2 ? '같이 할 사람을 기다리는 중 (2~4명)' : `${n}명 모였어요. 시작할 수 있어요`;
   }
+  renderDraft(lobby.draft, lobby.players);
 }
-/** 대기방 이름 옆 아이템 나누기. 내 자리는 고르는 칸, 남의 자리는 보기만 */
-function splitHtml(total, atk, mine) {
-  const label = a => `⚔️${a}·🛡️${total - a}`;
-  if (!mine) return ` <small class="split">${label(atk)}</small>`;
-  const sideN = side => Object.values(ITEMS).filter(it => it.side === side).length;
-  const opts = []; for (let a = Math.min(total, sideN('atk')); a >= Math.max(0, total - sideN('def')); a--) opts.push(`<option value="${a}"${a === atk ? ' selected' : ''}>${label(a)}</option>`);
-  return ` <select class="split" data-split title="내 아이템: 공격·방어 몇 개씩">${opts.join('')}</select>`;
+// ========== 아이템 고르기(판 시작 전, 방장이 정한 시간 안에 각자 고르고 레디) ==========
+let draftPicks = [], draftReady = false, draftUntil = 0, draftTick = null, draftInfo = '';
+function renderDraft(d, players) {
+  let box = $('draftBox');
+  if (!d) { if (box) box.remove(); clearInterval(draftTick); draftTick = null; return; }
+  if (!box) {
+    draftPicks = []; draftReady = false; draftInfo = '';
+    box = document.createElement('div'); box.id = 'draftBox'; box.className = 'modal draft';
+    document.body.appendChild(box);
+    box.addEventListener('click', e => {
+      const b = e.target.closest('button'); if (!b) return;
+      if (b.dataset.k) {
+        const k = b.dataset.k, it = ITEMS[k];
+        if (draftPicks.includes(k)) draftPicks = draftPicks.filter(x => x !== k);
+        else if (draftPicks.length >= box._count) { draftInfo = `${box._count}개까지 고를 수 있어요. 고른 걸 눌러 빼고 바꾸세요.`; return paintDraft(box); }
+        else draftPicks.push(k);
+        draftInfo = `${it.icon} ${it.name}: ${it.desc}`;
+      } else if (b.classList.contains('draft-ready')) draftReady = !draftReady;
+      session.dispatch({ type: 'pick', items: draftPicks, ready: draftReady });
+      paintDraft(box);
+    });
+    draftTick = setInterval(() => { const el = box.querySelector('.draft-left'); if (el) el.textContent = Math.max(0, Math.ceil((draftUntil - Date.now()) / 1000)); }, 250);
+  }
+  draftUntil = Date.now() + d.remaining;
+  box._count = d.count; box._keys = d.keys; box._players = players;
+  paintDraft(box);
+}
+function paintDraft(box) {
+  const chips = side => box._keys.filter(k => ITEMS[k].side === side).map(k => { const it = ITEMS[k]; return `<button class="draft-item ${side}${draftPicks.includes(k) ? ' on' : ''}" data-k="${k}" title="${esc(it.desc)}"${draftReady ? ' disabled' : ''}>${it.icon} ${esc(it.name)}</button>`; }).join('');
+  const who = box._players.filter(p => p.type === 'human').map(p => `<span>${esc(p.name)} ${p.ready ? '✅' : '⏳'}</span>`).join('');
+  box.innerHTML = `<div class="modal-box"><h3>🎒 아이템 고르기 <small><span class="draft-left">${Math.max(0, Math.ceil((draftUntil - Date.now()) / 1000))}</span>초</small></h3>
+    <p class="muted small">${box._count}개까지 골라요. 시간이 지나면 못 고른 칸은 무작위로 채워요.</p>
+    <div class="draft-head">⚔️ 공격</div><div class="draft-grid">${chips('atk')}</div>
+    <div class="draft-head">🛡️ 방어·도움</div><div class="draft-grid">${chips('def')}</div>
+    <p class="draft-info">${esc(draftInfo || '아이템을 누르면 설명이 여기 나와요.')}</p>
+    <div class="draft-foot"><span>${draftPicks.length}/${box._count}개 골랐어요</span><button class="draft-ready ${draftReady ? '' : 'primary'}">${draftReady ? '레디 취소' : '레디'}</button></div>
+    <div class="draft-who">${who}</div></div>`;
 }
 $('addCpuBtn').addEventListener('click', () => session.addCpu($('cpuLevel').value));
 let customTurn = false;   // '직접 입력'을 골라 둔 동안은 숫자를 넣기 전이라도 그 칸을 보여 준다
@@ -358,12 +388,13 @@ function onView(v, cpuView = false) {
   view = v;
   viewDeadline = v.remaining != null ? Date.now() + v.remaining : (v.deadline || null);
   if (!cpuView && v.phase === 'playing') { const k = layoutKey(); if (layoutLoadedFor !== k) { layoutLoadedFor = k; loadLayout(); } }
+  renderDraft(null);
   if (v.phase === 'over') return renderOver(v);
   show('game'); render(cpuView);
   if (!helpChecked && !cpuView) { helpChecked = true; maybeShowHelp(); }
   // 온라인: 판이 막 시작했으면(아직 아무도 안 둠) 누가 먼저인지 룰렛으로
   const rk = playNo + '-' + v.round;
-  if (mode !== 'local' && v.phase === 'playing' && !v.lastTurn && rouletteShownFor !== rk) { rouletteShownFor = rk; showRoulette(v.players.map(p => p.name), v.turn); }
+  if (mode !== 'local' && v.phase === 'playing' && !v.lastTurn && rouletteShownFor !== rk) { rouletteShownFor = rk; showOpener(v.opener, v.players.map(p => p.name), v.turn); }
   if (!cpuView) showFunEvents(v, rk);
 }
 // 아이템·이벤트 알림은 판마다 처음 받은 상태를 '이미 본 것'으로 두고(재접속 때 다시 안 뜨게) 그 뒤 새 번호만 띄운다
@@ -379,7 +410,7 @@ function showFunEvents(v, rk) {
     const who = v.players.map((p, i) => (i === v.seat ? '나' : p.name.replace(/ \(어려움\)$/, '')));
     (ev.ladder ? climbLadder : spinWheel)({
       title: ev.ladder ? '이벤트 사다리!' : '이벤트 룰렛!',
-      ladder: ev.ladder, who,
+      ladder: ev.ladder, who, labels: ev.ladder && ev.ladder.prizes.map(k => EVENTS[k]),
       segs: ev.ladder ? null : ev.layout.map(k => ({ icon: EVENTS[k].icon, text: EVENTS[k].label, color: EVENTS[k].color, size: EVENTS[k].w })),
       pointers: who.map(label => ({ label })),
       finalAngle: ev.angle,
@@ -459,19 +490,65 @@ function useItemClick(key) {
   const others = v.players.map((p, i) => i).filter(i => i !== v.seat);
   const withTarget = extra => others.length === 1 ? send({ ...extra, target: others[0] })
     : showChooser(`${ITEMS[key].icon} 누구에게 쓸까요?`, `<div class="choices">${others.map(i => `<button data-pick="${i}">${esc(v.players[i].name)} <small>${v.players[i].count}장</small></button>`).join('')}</div>`, t => send({ ...extra, target: Number(t) }));
-  if (key === 'peek' || key === 'joker' || key === 'trap' || key === 'shake') return withTarget({});
+  if (key === 'peek' || key === 'joker' || key === 'trap' || key === 'shake' || key === 'burden' || key === 'sleep') return withTarget({});
+  if (key === 'extend' || key === 'freemeld') return send({});
   if (key === 'redraw' || key === 'lighten') {
     const ok = key === 'lighten' ? mine.length === 2 : mine.length >= 1 && mine.length <= 3;
     return ok ? send({ tiles: mine }) : flash(`${it.icon} 더미에 넣을 내 타일 ${key === 'lighten' ? '2장' : '1~3장'}을 먼저 눌러 고른 뒤 다시 누르세요.`);
   }
-  if (mine.length !== 1) return flash(key === 'swap' ? '🔄 줄 타일 1장을 먼저 눌러 고른 뒤 다시 누르세요.' : '🎨 바꿀 내 타일 1장을 먼저 눌러 고른 뒤 다시 누르세요.');
-  if (key === 'swap') return withTarget({ give: mine[0] });
+  if (mine.length !== 1) return flash(key === 'swap' ? '🔄 줄 타일 1장을 먼저 눌러 고른 뒤 다시 누르세요.' : key === 'gift' ? '📮 넘길 내 타일 1장을 먼저 눌러 고른 뒤 다시 누르세요.' : '🎨 바꿀 내 타일 1장을 먼저 눌러 고른 뒤 다시 누르세요.');
+  if (key === 'swap' || key === 'gift') return withTarget({ give: mine[0] });
   const give = v.rack.find(t => t.id === mine[0]);
   if (give.joker) return flash('조커는 바꿀 수 없어요.');
   const grid = COLORS.map(c => `<div class="pick-row">${Array.from({ length: 13 }, (_, i) => i + 1).map(n => `<button class="tile ${c}${c === give.color && n === give.num ? ' same' : ''}" data-pick="${c}-${n}">${n}</button>`).join('')}</div>`).join('');
   showChooser(`🎨 ${give.num} → 어떤 타일로 바꿀까요?`, `<div class="pick-grid">${grid}</div><p class="muted small">더미에 남아 있을 때만 바뀌어요.</p>`, val => { const [color, num] = val.split('-'); send({ give: give.id, color, num: Number(num) }); });
 }
 let rouletteShownFor = null;
+/** 누가 먼저 할지 보여 주기: 방장이 판마다 고른 방법(돌림판·사다리·주사위·타일 뽑기). 결과(first)는 정해져 있고 그림만 기기마다 따로 */
+function showOpener(kind, names, first) {
+  const who = names.map(x => x.replace(/ \(어려움\)$/, ''));
+  if (kind === 'ladder') {
+    const cols = Math.max(who.length, LADDER_COLS);
+    const ladder = { cols, rungs: ladderRungs(cols, Math.random), starts: shuffle([...Array(cols).keys()]).slice(0, who.length) };
+    const win = ladderWalk(ladder, ladder.starts[first]).at(-1);
+    const labels = Array.from({ length: cols }, (_, c) => (c === win ? { icon: '🥇', label: '먼저!', color: '#c99a06' } : { icon: '🙂', label: '다음', color: '#56655a' }));
+    return climbLadder({ title: '누가 먼저 할까요? 🪜', ladder, labels, who, result: `<b>${esc(who[first])}</b>부터 시작!`, hold: 1300 });
+  }
+  if (kind === 'dice' || kind === 'tiles') return openReveal(kind, who, first);
+  showRoulette(names, first);
+}
+/** 주사위(두 개 합)나 더미에서 한 장씩 뽑아 큰 사람부터. first가 가장 크게 나오도록 숫자를 정해 두고 하나씩 펼친다 */
+function openReveal(kind, who, first) {
+  const dice = kind === 'dice', rnd = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
+  const top = dice ? rnd(8, 12) : rnd(9, 13);
+  const vals = who.map((_, i) => (i === first ? top : rnd(dice ? 2 : 1, top - 1)));
+  const pair = s => { const a = rnd(Math.max(1, s - 6), Math.min(6, s - 1)); return [a, s - a]; };
+  const box = document.createElement('div'); box.className = 'modal roulette';
+  box.innerHTML = `<div class="modal-box"><h3>누가 먼저 할까요? ${dice ? '🎲' : '🀄'}</h3><p class="muted small">${dice ? '주사위 두 개를 굴려 합이 큰 사람부터' : '더미에서 한 장씩 뽑아 숫자가 큰 사람부터'}</p>
+    <div class="reveal">${who.map((name, i) => `<div class="rv"><div class="rv-name">${esc(name)}</div><div class="rv-face">${dice ? '<span class="die roll">?</span><span class="die roll">?</span>' : '<span class="tile back"></span>'}</div><div class="rv-sum">&nbsp;</div></div>`).join('')}</div>
+    <div class="result">&nbsp;</div></div>`;
+  document.body.appendChild(box);
+  const rows = [...box.querySelectorAll('.rv')], timers = [];
+  let closed = false;
+  const close = () => { if (closed) return; closed = true; timers.forEach(clearTimeout); clearInterval(roll); box.remove(); };
+  box.addEventListener('click', close);
+  const settled = new Set();
+  const roll = setInterval(() => rows.forEach((r, i) => { if (dice && !settled.has(i)) r.querySelectorAll('.die').forEach(d => { d.textContent = rnd(1, 6); }); }), 90);
+  const gap = Math.min(600, 1800 / who.length);
+  rows.forEach((r, i) => timers.push(setTimeout(() => {
+    settled.add(i);
+    if (dice) { const [a, b] = pair(vals[i]); const ds = r.querySelectorAll('.die'); ds[0].textContent = a; ds[1].textContent = b; ds.forEach(d => d.classList.remove('roll')); r.querySelector('.rv-sum').textContent = `합 ${vals[i]}`; }
+    else { const t = r.querySelector('.tile'); t.className = `tile ${COLORS[rnd(0, COLORS.length - 1)]} flip`; t.textContent = vals[i]; }
+    beep(900 + vals[i] * 40, 0.08, null, 0.12);
+  }, 900 + i * gap)));
+  timers.push(setTimeout(() => {
+    clearInterval(roll);
+    rows[first].classList.add('win');
+    const res = box.querySelector('.result'); res.innerHTML = `<b>${esc(who[first])}</b>부터 시작!`; res.classList.add('pop');
+    celebrate(box.querySelector('.reveal'));
+    timers.push(setTimeout(close, 1300));
+  }, 900 + who.length * gap + 200));
+}
 /** 이름들을 돌아가며 밝히다가 first에서 멈춘다. 끝나면(또는 누르면) done */
 const WHEEL_COLORS = ['#d33', '#2466d6', '#e68a1a', '#2f8f3a'];
 /** 누가 먼저 할지: 이름을 되풀이해 8칸 남짓 돌림판(같은 사람은 같은 색)을 돌려 first에서 멈춘다 */
@@ -562,8 +639,8 @@ function celebrate(el) {
 }
 const LADDER_INK = ['#ffd54a', '#4fc3f7', '#ff8a65', '#ce93d8'];
 /** 사다리 타기: 각자 출발 칸에서 선이 동시에 내려가며 가로줄을 탈 때마다 딸깍, 닿은 아래 칸이 결과 */
-function climbLadder({ title, ladder, who, result, hold = 1300, done = () => {} }) {
-  const { cols, rungs, prizes, starts } = ladder;
+function climbLadder({ title, ladder, labels, who, result, hold = 1300, done = () => {} }) {
+  const { cols, rungs, starts } = ladder;
   const GAP = 64, PAD = 32, TOP = 34, ROW = 26, W = PAD * 2 + GAP * (cols - 1), BOT = TOP + ROW * (rungs.length + 1), H = BOT + 44;
   const X = c => PAD + c * GAP, Y = r => TOP + ROW * (r + 1);
   const short = s => ([...s].length > 5 ? [...s].slice(0, 4).join('') + '…' : s);   // '컴퓨터 1'까지는 다 보이게
@@ -576,8 +653,8 @@ function climbLadder({ title, ladder, who, result, hold = 1300, done = () => {} 
     return `<path class="trail" pathLength="1" stroke="${LADDER_INK[i % 4]}" d="${d}L${X(cs.at(-1))} ${BOT}"/>`;
   }).join('');
   const tags = starts.map((c, i) => `<text class="who" x="${X(c)}" y="${TOP - 12}" fill="${LADDER_INK[i % 4]}">${esc(short(who[i]))}</text>`).join('');
-  const boxes = prizes.map((k, c) => `<g class="prize" data-c="${c}"><rect x="${X(c) - 29}" y="${BOT + 4}" width="58" height="38" rx="7" fill="${EVENTS[k].color}"/>`
-    + `<text x="${X(c)}" y="${BOT + 18}" font-size="13">${esc(EVENTS[k].icon)}</text><text x="${X(c)}" y="${BOT + 34}" font-size="10">${esc(EVENTS[k].label)}</text></g>`).join('');
+  const boxes = labels.map((x, c) => `<g class="prize" data-c="${c}"><rect x="${X(c) - 29}" y="${BOT + 4}" width="58" height="38" rx="7" fill="${x.color}"/>`
+    + `<text x="${X(c)}" y="${BOT + 18}" font-size="13">${esc(x.icon)}</text><text x="${X(c)}" y="${BOT + 34}" font-size="10">${esc(x.label)}</text></g>`).join('');
   const box = document.createElement('div'); box.className = 'modal roulette';
   box.innerHTML = `<div class="modal-box"><h3>${esc(title)}</h3><div class="ladder"><svg viewBox="0 0 ${W} ${H}">${rails}${bars}${boxes}${trails}${tags}</svg></div><div class="result">&nbsp;</div></div>`;
   document.body.appendChild(box);
@@ -980,6 +1057,7 @@ function render(cpuView = false) {
   else if (myTurn) $('status').textContent = '내 차례';
   else { const cur = v.players[v.turn]; $('status').textContent = cur && cur.type === 'cpu' ? `${cur.name.replace(/ \(어려움\)$/, '')} 생각 중…` : `${v.currentName} 차례${cur && !cur.connected ? ' · 끊김, 기다리는 중' : ''}`; }   // 좁은 상단바에 맞게 짧게
   renderItems(v, myTurn && !cpuView);
+  $('table').classList.toggle('locked', !!v.locked);
 
   renderSelectionBar(myTurn);
   const hint = $('hint');

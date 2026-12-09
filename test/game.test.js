@@ -270,21 +270,20 @@ test('아이템: 시작 2개와 선물로 받는 아이템은 서로 겹치지 �
   }
 });
 
-test('아이템: 사람마다 공격·방어 처음 받는 개수를 따로 정할 수 있고, 다 가지면 더 못 받는다', () => {
-  for (const [atk, def] of [[1, 0], [0, 3], [2, 2], [4, 4]]) {
-    const g = createGame([{ name: 'A', itemCounts: { atk, def } }, { name: 'B', itemCounts: { atk: def, def: atk } }], Math.random, { items: true });
-    for (const [p, a, d] of [[g.players[0], atk, def], [g.players[1], def, atk]]) {
-      assert.equal(p.items.filter(k => ITEMS[k].side === 'atk').length, a);
-      assert.equal(p.items.filter(k => ITEMS[k].side === 'def').length, d);
-      assert.equal(new Set(p.items).size, p.items.length);
-    }
+test('아이템: 고른 것은 그대로 받고(없는 것·겹친 것·넘친 것 빼고) 남은 칸은 서로 다른 아이템으로 채우며, 다 가지면 더 못 받는다', () => {
+  for (let r = 0; r < 30; r++) {
+    const g = createGame([{ name: 'A', items: ['gift', 'gift', 'time', 'nope', 'lock'] }, { name: 'B' }], Math.random, { items: true, itemCount: 4 });
+    const [a, b] = g.players;
+    assert.deepEqual(a.items.slice(0, 2), ['gift', 'lock']);   // 제한시간 없는 판이라 시간 도둑은 빠진다
+    for (const p of [a, b]) { assert.equal(p.items.length, 4); assert.equal(new Set(p.items).size, 4); assert.ok(p.items.every(k => g.itemKeys.includes(k))); }
   }
+  assert.deepEqual(createGame([{ name: 'A', items: ['sleep', 'burden', 'peek'] }, { name: 'B' }], Math.random, { items: true, itemCount: 2 }).players[0].items, ['sleep', 'burden']);
   const g = createGame([{ name: 'A' }, { name: 'B' }], Math.random, { items: true, events: true, eventEvery: 3, eventKinds: ['item'] });
   g.players[0].items = g.itemKeys.slice();
   for (let k = 0; k < 6; k++) drawTile(g);
   assert.deepEqual(g.event.results, ['item', 'item']);
   assert.equal(g.players[0].items.length, g.itemKeys.length);   // 이미 다 있으면 더 못 받음
-  assert.equal(g.players[1].items.length, 3);   // 기본 공격 1·방어 1 + 선물 1
+  assert.equal(g.players[1].items.length, 3);   // 기본 2개 + 선물 1
 });
 
 // ---------- 끼어들기·막기·함정 아이템 ----------
@@ -325,7 +324,7 @@ test('시간 도둑: 제한시간이 걸려 있을 때만 쓰고, 그런 판에�
   assert.equal(useItem(g, 1, 'time').ok, false);
   assert.ok(useItem(g, 1, 'time', { timed: true }).halve);
   for (let i = 0; i < 50; i++) {
-    const n = createGame([{ name: 'A', itemCounts: { atk: 4, def: 0 } }, { name: 'B', itemCounts: { atk: 4, def: 0 } }], Math.random, { items: true });
+    const n = createGame([{ name: 'A' }, { name: 'B' }], Math.random, { items: true, itemCount: 20 });
     assert.ok(!n.itemKeys.includes('time') && n.players.every(p => !p.items.includes('time')));
   }
   assert.ok(createGame([{ name: 'A' }, { name: 'B' }], Math.random, { items: true, timed: true }).itemKeys.includes('time'));
@@ -444,4 +443,43 @@ test('되돌리기: 상대가 마지막 타일을 내 이기려 하면 그 차�
   drawTile(g);   // B 넘김
   moveTiles(g, [1101, 1102, 1103], { kind: 'new' });
   assert.ok(endTurn(g).ok); assert.equal(g.phase, 'over');   // 되돌리기를 다 썼으니 이번엔 이긴다
+});
+
+test('새 아이템: 떠넘기기·짐 얹기·잠재우기·바닥 잠그기·첫 내기 면제·시간 연장', () => {
+  const g = itemGame(); g.players[0].items = ['gift'];
+  assert.equal(useItem(g, 0, 'gift').ok, false);   // 넘길 타일을 안 고름
+  assert.ok(useItem(g, 0, 'gift', { give: 1003 }).ok);
+  assert.ok(g.players[1].rack.some(t => t.id === 1003)); assert.equal(g.players[0].rack.length, 2);
+
+  const b = itemGame(); b.players[0].items = ['burden']; const n = b.players[1].rack.length;
+  assert.ok(useItem(b, 0, 'burden').ok); assert.equal(b.players[1].rack.length, n + 2);
+  const sb = itemGame(); sb.players[0].items = ['burden']; sb.players[1].items = ['shield'];
+  assert.ok(useItem(sb, 0, 'burden').ok); assert.equal(sb.players[1].rack.length, 2); assert.deepEqual(sb.players[1].items, []);   // 방패에 막힘
+
+  const s = itemGame(); s.players[0].items = ['sleep'];
+  assert.ok(useItem(s, 0, 'sleep').ok); drawTile(s); assert.equal(s.turn, 0);   // B는 쉬고 다시 A
+
+  const f = itemGame(), p = f.players[0];
+  p.rack = [T('red', 1, 1101), T('red', 2, 1102), T('red', 3, 1103), T('blue', 9, 1104)]; f.snapshot.rack = p.rack.slice(); p.items = ['freemeld'];
+  moveTiles(f, [1101, 1102, 1103], { kind: 'new' });
+  assert.equal(endTurn(f).ok, false);   // 6점이라 처음 내기 안 됨
+  assert.ok(useItem(f, 0, 'freemeld').ok);
+  assert.ok(endTurn(f).ok); assert.ok(p.hasMelded);
+  assert.equal(useItem(f, 1, 'freemeld').ok, false);
+
+  const l = itemGame(), a = l.players[0];
+  l.table = [[T('black', 5, 3001), T('black', 6, 3002), T('black', 7, 3003)]]; l.snapshot.table = l.table.map(x => x.slice());
+  a.hasMelded = true; a.rack = [T('black', 8, 3004), T('red', 9, 3005), T('blue', 9, 3006), T('orange', 9, 3007)]; l.snapshot.rack = a.rack.slice();
+  l.players[1].items = ['lock'];
+  assert.ok(useItem(l, 1, 'lock').ok); assert.ok(l.locked);
+  moveTiles(l, [3004], { kind: 'set', index: 0 });
+  const r = endTurn(l); assert.equal(r.ok, false); assert.ok(r.reason.includes('잠겨'));   // 붙이기도 안 됨
+  resetTurn(l); moveTiles(l, [3005, 3006, 3007], { kind: 'new' });
+  assert.ok(endTurn(l).ok);   // 새 묶음은 됨
+  assert.equal(l.locked, false);   // 다음 차례엔 풀림
+
+  const e = itemGame(); e.players[0].items = ['extend']; e.players[1].items = ['shield'];
+  assert.equal(useItem(e, 0, 'extend').ok, false);   // 제한시간 없는 차례
+  assert.ok(useItem(e, 0, 'extend', { timed: true }).extend);
+  assert.deepEqual(e.players[1].items, ['shield']);   // 나한테 쓰는 아이템은 상대 방패와 상관없음
 });

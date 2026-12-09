@@ -21,11 +21,17 @@ export const ITEMS = {
   redraw: { icon: '♻️', name: '바꿔 뽑기', side: 'def', when: 'mine', desc: '고른 내 타일 1~3장을 더미에 넣고 같은 수만큼 새로 뽑아요' },
   lighten: { icon: '📤', name: '덜어 내기', side: 'def', when: 'mine', desc: '고른 내 타일 2장을 더미에 넣고 1장만 뽑아요' },
   shake: { icon: '🌀', name: '흔들기', side: 'atk', when: 'mine', desc: '상대 타일 2장(무작위, 조커 빼고)을 더미에 넣고 새로 2장을 뽑게 해요' },
+  gift: { icon: '📮', name: '떠넘기기', side: 'atk', when: 'mine', desc: '고른 내 타일 1장(조커 빼고)을 상대에게 넘겨요' },
+  burden: { icon: '📦', name: '짐 얹기', side: 'atk', when: 'mine', desc: '상대가 더미에서 2장을 먹어요' },
+  sleep: { icon: '💤', name: '잠재우기', side: 'atk', when: 'mine', desc: '상대가 다음 차례를 한 번 쉬어요' },
   stop: { icon: '⏹️', name: '강제 종료', side: 'atk', when: 'theirs', desc: '상대 차례에 써요. 상대 차례를 바로 끝내고, 이번 차례에 놓은 타일은 손으로 돌아가요' },
   meddle: { icon: '↩️', name: '훼방', side: 'atk', when: 'theirs', desc: '상대 차례에 써요. 상대가 이번 차례에 바꾼 바닥을 처음대로 되돌려요(차례·시간은 그대로)' },
   time: { icon: '⏳', name: '시간 도둑', side: 'atk', when: 'theirs', desc: '상대 차례에 써요. 상대 남은 시간을 절반으로 줄여요' },
   freeze: { icon: '🧊', name: '얼리기', side: 'atk', when: 'theirs', desc: '상대 차례에 써요. 상대 손 타일 2장(무작위)을 이번 차례에 못 내게 해요' },
   fog: { icon: '🌫️', name: '안개', side: 'atk', when: 'theirs', desc: '상대 차례에 써요. 상대 화면의 바닥이 8초 동안 뿌옇게 보여요' },
+  lock: { icon: '🔒', name: '바닥 잠그기', side: 'atk', when: 'theirs', desc: '상대 차례에 써요. 이번 차례엔 바닥 묶음을 못 건드리고(붙이기·고치기 모두) 내 타일로 새 묶음만 낼 수 있어요' },
+  extend: { icon: '⏱️', name: '시간 연장', side: 'def', when: 'mine', desc: '이번 차례 남은 시간을 30초 늘려요(제한시간 있는 판)' },
+  freemeld: { icon: '🚀', name: '첫 내기 면제', side: 'def', when: 'mine', desc: '처음 내기 전에만 써요. 이번 차례엔 30점이 안 돼도 내 타일로 처음 낼 수 있어요' },
   shield: { icon: '🛡️', name: '방패', side: 'def', when: 'auto', desc: '들고만 있으면 상대 아이템을 1번 막아요' },
   rewind: { icon: '⏪', name: '되돌리기', side: 'def', when: 'auto', desc: '들고만 있으면, 상대가 마지막 타일을 내 이기려 할 때 그 차례를 되돌려요(낸 타일은 손으로, 차례는 넘어감)' },
   mirror: { icon: '🪞', name: '반사', side: 'def', when: 'auto', desc: '들고만 있으면 상대 아이템을 1번 막고, 쓴 사람이 1장 먹어요' },
@@ -33,15 +39,15 @@ export const ITEMS = {
 const ITEM_KEYS = Object.keys(ITEMS);
 /** 이미 가진 것과 겹치지 않는 아이템 하나. 다 가졌으면 null */
 const randItem = (rng, have = [], keys = ITEM_KEYS) => { const left = keys.filter(k => !have.includes(k)); return left.length ? left[Math.floor(rng() * left.length)] : null; };
-/** 종류별 개수 { atk, def }만큼 서로 다른 아이템을 무작위로 */
-const startItems = (rng, counts, keys) => {
-  const got = [];
-  for (const side of ['atk', 'def']) {
-    const pool = keys.filter(k => ITEMS[k].side === side);
-    for (let i = 0; i < Math.min(counts[side] || 0, pool.length); i++) got.push(randItem(rng, got, pool));
-  }
+/** 고른 아이템(이번 판에 없는 것·겹친 것 빼고)에 n개가 될 때까지 서로 다른 아이템을 무작위로 채운다 */
+const fillItems = (rng, picks, n, keys) => {
+  const got = [...new Set(picks)].filter(k => keys.includes(k)).slice(0, n);
+  while (got.length < n) { const k = randItem(rng, got, keys); if (!k) break; got.push(k); }
   return got;
 };
+/** 이번 판에 나올 아이템: 시간 도둑·시간 연장은 제한시간이 있는 판에만 */
+export function itemKeysFor({ timed = false } = {}) { return ITEM_KEYS.filter(k => timed || (k !== 'time' && k !== 'extend')); }
+export const OPENERS = ['wheel', 'ladder', 'dice', 'tiles'];   // 온라인 판 시작 때 누가 먼저인지 보여 주는 방법
 
 // 이벤트 돌림판: 사람마다 바늘이 하나씩 있어 각자 가리킨 칸을 받는다. w = 칸 크기(클수록 잘 나옴), label = 돌림판에 쓰는 짧은 이름
 export const EVENTS = {
@@ -79,14 +85,14 @@ export function createGame(playerDefs, rng = Math.random, opts = {}) {
     throw new Error(`플레이어는 ${MIN_PLAYERS}~${MAX_PLAYERS}명이어야 합니다.`);
   }
   const pool = shuffle(createTiles(), rng);
-  const itemKeys = ITEM_KEYS.filter(k => k !== 'time' || opts.timed);   // 시간 도둑은 제한시간이 있는 판에만
+  const itemKeys = itemKeysFor(opts);
   const players = playerDefs.map((d, i) => ({
     id: i,
     name: d.name || `플레이어 ${i + 1}`,
     type: d.type === 'cpu' ? 'cpu' : 'human',
     level: d.level === 'hard' ? 'hard' : 'normal',   // 컴퓨터 난이도
     wins: d.wins || 0,                                // 누적 승수
-    items: opts.items && d.type !== 'cpu' ? startItems(rng, d.itemCounts || { atk: 1, def: 1 }, itemKeys) : [],   // 컴퓨터는 아이템을 안 쓴다
+    items: opts.items && d.type !== 'cpu' ? fillItems(rng, d.items || [], opts.itemCount ?? 2, itemKeys) : [],   // 컴퓨터는 아이템을 안 쓴다
     rack: pool.splice(0, Math.min(opts.handSize || HAND_SIZE, maxHandSize(playerDefs.length))),
     hasMelded: false,
     score: 0,
@@ -108,6 +114,7 @@ export function createGame(playerDefs, rng = Math.random, opts = {}) {
     eventKinds: opts.eventKinds || eventKinds({ items: !!opts.items }),
     event: null,     // 마지막 돌림판 { id, from, layout, angle, results, notes, peeks }
     seq: 0,          // 아이템·이벤트 알림 번호
+    opener: OPENERS[Math.floor(rng() * OPENERS.length)],
   };
   beginTurn(g);
   return g;
@@ -122,6 +129,8 @@ function beginTurn(g) {
   g.itemUsed = false;
   g.interrupted = false;   // 이번 차례에 누가 끼어들기 아이템을 썼는지
   g.frozen = [];           // 얼리기로 이번 차례에 못 내는 타일 id
+  g.locked = false;        // 바닥 잠그기
+  g.meldFree = false;      // 첫 내기 면제
 }
 
 /** 턴 시작 상태로 되돌리기 */
@@ -177,8 +186,12 @@ export function checkTurn(g) {
   const p = current(g);
   const r = validateTurn({
     tableBefore: g.snapshot.table, tableAfter: g.table,
-    rackBefore: g.snapshot.rack, rackAfter: p.rack, hasMelded: p.hasMelded,
+    rackBefore: g.snapshot.rack, rackAfter: p.rack, hasMelded: p.hasMelded, meldMin: g.meldFree ? 0 : undefined,
   });
+  if (r.ok && g.locked) {
+    const after = new Set(g.table.map(tableSetKey));
+    if (!g.snapshot.table.every(s => after.has(tableSetKey(s)))) return { ok: false, reason: '🔒 바닥이 잠겨서 이번 차례엔 바닥 묶음을 못 건드려요. 내 타일로 새 묶음만 낼 수 있어요.', placed: r.placed };
+  }
   return r;
 }
 
@@ -196,7 +209,7 @@ export function endTurn(g) {
   const names = placed.map(tileLabel).join(', ');
   const changedSets = rearrangedSetKeys(g.snapshot.table, g.table, placedIds);
   g.lastTurn = { seat: p.id, name: p.name, placed, meldValue: p.hasMelded ? null : r.meldValue, rearranged: changedSets.length > 0, changedSets, turnNo: ++g.turnNo };
-  if (!p.hasMelded) { p.hasMelded = true; g.log.push(`${p.name} 처음 30점 내기 성공 (${r.meldValue}점): ${names}`); }
+  if (!p.hasMelded) { p.hasMelded = true; g.log.push(`${p.name} ${g.meldFree ? '🚀 첫 내기 면제로 처음 내기' : '처음 30점 내기 성공'} (${r.meldValue}점): ${names}`); }
   else g.log.push(`${p.name} 냄: ${names}`);
   if (p.rack.length === 0) return finish(g, p);
   advance(g);
@@ -232,6 +245,7 @@ export function drawTile(g) {
 const COLOR_KO = { red: '빨강', blue: '파랑', black: '검정', orange: '주황' };
 export function tileLabel(t) { return t.joker ? '조커' : `${COLOR_KO[t.color]} ${t.num}`; }
 /** 다시 짠(새 타일만 더한 게 아닌) 묶음들의 키 목록 */
+const tableSetKey = s => s.map(t => t.id).sort().join(',');
 function rearrangedSetKeys(before, after, placedIds) {
   const key = s => s.map(t => t.id).sort().join(',');
   const beforeKeys = new Set(before.map(key));
@@ -273,10 +287,13 @@ export const LADDER_COLS = 4, LADDER_ROWS = 7;
 /** 사다리: rungs[줄] = 그 줄에서 오른쪽 칸과 이어진 왼쪽 칸 번호들(한 칸에 가로줄이 양쪽으로 붙지 않게), prizes[아래 칸], starts[자리] = 출발 칸 */
 function makeLadder(n, kinds, rng) {
   const cols = Math.max(n, LADDER_COLS);
-  const rungs = Array.from({ length: LADDER_ROWS }, () => { const row = []; for (let c = 0; c < cols - 1; c++) if (!row.includes(c - 1) && rng() < 0.45) row.push(c); return row; });
+  const rungs = ladderRungs(cols, rng);
   const total = kinds.reduce((s, k) => s + EVENTS[k].w, 0);
   const prizes = Array.from({ length: cols }, () => { let r = rng() * total; return kinds.find(k => (r -= EVENTS[k].w) < 0) || kinds.at(-1); });
   return { cols, rungs, prizes, starts: shuffle([...Array(cols).keys()], rng).slice(0, n) };
+}
+export function ladderRungs(cols, rng) {
+  return Array.from({ length: LADDER_ROWS }, () => { const row = []; for (let c = 0; c < cols - 1; c++) if (!row.includes(c - 1) && rng() < 0.45) row.push(c); return row; });
 }
 /** c 칸에서 내려갈 때 줄마다 지난 뒤의 칸(첫 값은 출발, 끝 값이 도착). 화면도 이걸로 그려서 보이는 길과 받는 결과가 같다 */
 export function ladderWalk(ladder, c) {
@@ -415,6 +432,10 @@ function interrupt(g, p, key, params, rng) {
       g.history = [];   // 한 수 취소로 얼기 전(언 타일이 바닥에 있던 때)으로 못 가게
       text = `${p.name}: ${it.icon} ${cur.name}의 타일 ${ice.length}장을 얼렸어요`;
       notes[cur.id] = `${ice.map(tileLabel).join(', ')}은(는) 이번 차례에 못 내요.`;
+    } else if (key === 'lock') {
+      g.locked = true;
+      text = `${p.name}: ${it.icon} ${cur.name}의 바닥을 잠갔어요`;
+      notes[cur.id] = '이번 차례엔 바닥 묶음을 못 건드려요(붙이기·고치기 모두). 내 타일로 새 묶음만 낼 수 있어요.';
     } else {
       text = `${p.name}: ${it.icon} ${cur.name} 화면에 안개를 뿌렸어요`;
       notes[cur.id] = '8초 동안 바닥이 뿌옇게 보여요.';
@@ -443,7 +464,8 @@ export function useItem(g, seat, key, params = {}, rng = Math.random) {
   if (idx < 0) return { ok: false, error: '그 아이템이 없어요.' };
   const others = g.players.filter(x => x !== p);
   const target = params.target != null ? g.players[params.target] : others.length === 1 ? others[0] : null;
-  if (key !== 'change' && (!target || target === p)) return { ok: false, error: '누구에게 쓸지 골라 주세요.' };
+  const self = ['change', 'redraw', 'lighten', 'extend', 'freemeld'].includes(key);   // 나한테만 쓰는 것: 상대를 안 고르고 상대 방패에도 안 막힌다
+  if (!self && (!target || target === p)) return { ok: false, error: '누구에게 쓸지 골라 주세요.' };
   const give = params.give != null ? p.rack.find(t => t.id === params.give) : null;
   if (key === 'swap') {
     if (!give) return { ok: false, error: '줄 타일 1장을 먼저 골라 주세요.' };
@@ -455,9 +477,14 @@ export function useItem(g, seat, key, params = {}, rng = Math.random) {
     if (picked.length !== new Set(params.tiles).size || picked.length < lo || picked.length > hi) return { ok: false, error: `더미에 넣을 내 타일 ${key === 'lighten' ? '2장' : '1~3장'}을 골라 주세요.` };
   }
   if (key === 'shake' && !target.rack.some(t => !t.joker)) return { ok: false, error: '흔들 타일이 없어요.' };
+  if (key === 'gift' && (!give || give.joker)) return { ok: false, error: '넘길 내 타일 1장을 먼저 골라 주세요(조커 제외).' };
+  if (key === 'gift' && p.rack.length < 2) return { ok: false, error: '마지막 타일은 넘길 수 없어요.' };
+  if (key === 'burden' && !g.pool.length) return { ok: false, error: '더미가 비어서 못 써요.' };
+  if (key === 'extend' && !params.timed) return { ok: false, error: '지금 차례엔 제한시간이 없어서 못 써요.' };
+  if (key === 'freemeld' && p.hasMelded) return { ok: false, error: '이미 처음 내기를 했어요.' };
   const notes = {};
   let text, only = null;   // only: 이 사람에게만 알리고 기록에도 안 남긴다
-  const blocked = key === 'change' || key === 'trap' ? null : defend(g, p, target, it);   // 함정은 걸릴 때 막는다(깔 때 막으면 들킨다)
+  const blocked = self || key === 'trap' ? null : defend(g, p, target, it);   // 함정은 걸릴 때 막는다(깔 때 막으면 들킨다)
   if (blocked) text = blocked;
   else if (key === 'peek') {
     g.peek = { id: ++g.seq, seat, name: target.name, tiles: target.rack.map(t => ({ ...t })) };
@@ -476,6 +503,24 @@ export function useItem(g, seat, key, params = {}, rng = Math.random) {
     const got = exchange(g, target, out, out.length, rng);
     notes[target.id] = `${out.map(tileLabel).join(', ')}이(가) 더미로 가고 ${got.map(tileLabel).join(', ')}을(를) 받았어요.`;
     text = `${p.name}: ${it.icon} ${target.name}의 타일 ${out.length}장을 흔들었어요`;
+  } else if (key === 'gift') {
+    rackOut(g, p, give); target.rack.push(give);
+    notes[target.id] = `${p.name}이(가) ${tileLabel(give)}을(를) 넘겼어요.`;
+    text = `${p.name}: ${it.icon} ${target.name}에게 1장 떠넘기기`;
+  } else if (key === 'burden') {
+    const got = g.pool.splice(0, 2); target.rack.push(...got);
+    notes[target.id] = `${got.map(tileLabel).join(', ')}을(를) 먹었어요.`;
+    text = `${p.name}: ${it.icon} ${target.name}에게 ${got.length}장 짐 얹기`;
+  } else if (key === 'sleep') {
+    target.skipNext = true;
+    notes[target.id] = '다음 차례를 한 번 쉬어요.';
+    text = `${p.name}: ${it.icon} ${target.name}을(를) 재웠어요`;
+  } else if (key === 'extend') {
+    text = `${p.name}: ${it.icon} 남은 시간 30초 늘리기`;
+  } else if (key === 'freemeld') {
+    g.meldFree = true;
+    notes[seat] = '이번 차례엔 30점이 안 돼도 내 타일로 처음 낼 수 있어요.';
+    text = `${p.name}: ${it.icon} 첫 내기 면제`;
   } else if (key === 'swap') {
     const got = target.rack[Math.floor(rng() * target.rack.length)];
     rackOut(g, p, give); rackIn(g, target, give); rackOut(g, target, got); rackIn(g, p, got);
@@ -509,7 +554,7 @@ export function useItem(g, seat, key, params = {}, rng = Math.random) {
   g.history = [];   // 손이 바뀌어서 한 수 취소로 아이템 전 상태로 돌아가면 타일이 복제된다
   g.itemEvent = { id: ++g.seq, seat, text, notes, only };
   if (only == null) g.log.push(text);
-  return { ok: true };
+  return { ok: true, extend: key === 'extend' };
 }
 
 function finish(g, winner) {
