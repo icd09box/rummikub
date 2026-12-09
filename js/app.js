@@ -1,5 +1,5 @@
-import { createGame, current, moveTiles, endTurn, drawTile, resetTurn, undoMove, MIN_PLAYERS, MAX_PLAYERS, runCpuTurn, maxHandSize, ITEMS, EVENTS, ladderWalk, ladderRungs, LADDER_COLS } from './game.js';
-import { analyzeSet, COLORS, canExtend, offendingTiles, shuffle } from './rules.js';
+import { createGame, current, moveTiles, endTurn, drawTile, resetTurn, undoMove, MIN_PLAYERS, MAX_PLAYERS, runCpuTurn, maxHandSize, ITEMS, EVENTS, ladderWalk, LADDER_ROWS } from './game.js';
+import { analyzeSet, COLORS, canExtend, offendingTiles } from './rules.js';
 import { EMOJIS } from './host.js';
 import { buildView } from './view.js';
 import { planCpuTurn } from './cpu.js';
@@ -249,6 +249,7 @@ function renderLobby(lobby) {
     $('lobbyStatus').textContent = n < 2 ? '같이 할 사람을 기다리는 중 (2~4명)' : `${n}명 모였어요. 시작할 수 있어요`;
   }
   renderDraft(lobby.draft, lobby.players);
+  renderLadderPick(null);
 }
 // ========== 아이템 고르기(판 시작 전, 방장이 정한 시간 안에 각자 고르고 레디) ==========
 let draftPicks = [], draftReady = false, draftUntil = 0, draftTick = null, draftInfo = '';
@@ -389,12 +390,13 @@ function onView(v, cpuView = false) {
   viewDeadline = v.remaining != null ? Date.now() + v.remaining : (v.deadline || null);
   if (!cpuView && v.phase === 'playing') { const k = layoutKey(); if (layoutLoadedFor !== k) { layoutLoadedFor = k; loadLayout(); } }
   renderDraft(null);
+  renderLadderPick(v);
   if (v.phase === 'over') return renderOver(v);
   show('game'); render(cpuView);
   if (!helpChecked && !cpuView) { helpChecked = true; maybeShowHelp(); }
   // 온라인: 판이 막 시작했으면(아직 아무도 안 둠) 누가 먼저인지 룰렛으로
   const rk = playNo + '-' + v.round;
-  if (mode !== 'local' && v.phase === 'playing' && !v.lastTurn && rouletteShownFor !== rk) { rouletteShownFor = rk; showOpener(v.opener, v.players.map(p => p.name), v.turn); }
+  if (mode !== 'local' && v.phase === 'playing' && !v.lastTurn && !v.ladderPick && rouletteShownFor !== rk) { rouletteShownFor = rk; showOpener(v.opener, v.players.map(p => p.name), v.turn, v.openerLadder); }
   if (!cpuView) showFunEvents(v, rk);
 }
 // 아이템·이벤트 알림은 판마다 처음 받은 상태를 '이미 본 것'으로 두고(재접속 때 다시 안 뜨게) 그 뒤 새 번호만 띄운다
@@ -504,16 +506,11 @@ function useItemClick(key) {
   showChooser(`🎨 ${give.num} → 어떤 타일로 바꿀까요?`, `<div class="pick-grid">${grid}</div><p class="muted small">더미에 남아 있을 때만 바뀌어요.</p>`, val => { const [color, num] = val.split('-'); send({ give: give.id, color, num: Number(num) }); });
 }
 let rouletteShownFor = null;
-/** 누가 먼저 할지 보여 주기: 방장이 판마다 고른 방법(돌림판·사다리·주사위·타일 뽑기). 결과(first)는 정해져 있고 그림만 기기마다 따로 */
-function showOpener(kind, names, first) {
+/** 누가 먼저 할지 보여 주기: 방장이 판마다 고른 방법(돌림판·사다리·주사위·타일 뽑기). 사다리는 각자 고른 칸으로 방장이 정한 길 그대로,
+ *  나머지는 결과(first)만 정해져 있고 그림은 기기마다 따로 */
+function showOpener(kind, names, first, ladder) {
   const who = names.map(x => x.replace(/ \(어려움\)$/, ''));
-  if (kind === 'ladder') {
-    const cols = Math.max(who.length, LADDER_COLS);
-    const ladder = { cols, rungs: ladderRungs(cols, Math.random), starts: shuffle([...Array(cols).keys()]).slice(0, who.length) };
-    const win = ladderWalk(ladder, ladder.starts[first]).at(-1);
-    const labels = Array.from({ length: cols }, (_, c) => (c === win ? { icon: '🥇', label: '먼저!', color: '#c99a06' } : { icon: '🙂', label: '다음', color: '#56655a' }));
-    return climbLadder({ title: '누가 먼저 할까요? 🪜', ladder, labels, who, result: `<b>${esc(who[first])}</b>부터 시작!`, hold: 1300 });
-  }
+  if (kind === 'ladder' && ladder) return climbLadder({ title: '누가 먼저 할까요? 🪜', ladder, labels: openerLabels(ladder.prizes), who, result: `<b>${esc(who[first])}</b>부터 시작!<br><small>아래 번호가 작은 사람부터</small>`, hold: 1600 });
   if (kind === 'dice' || kind === 'tiles') return openReveal(kind, who, first);
   showRoulette(names, first);
 }
@@ -638,12 +635,45 @@ function celebrate(el) {
   try { navigator.vibrate && navigator.vibrate([40, 30, 80]); } catch {}
 }
 const LADDER_INK = ['#ffd54a', '#4fc3f7', '#ff8a65', '#ce93d8'];
+const LAD = { GAP: 56, PAD: 30, TOP: 34, ROW: 26 };
+const ladderName = s => ([...s].length > 5 ? [...s].slice(0, 4).join('') + '…' : s);   // '컴퓨터 1'까지는 다 보이게
+const openerLabels = nums => nums.map(n => ({ icon: ['🥇', '🥈', '🥉'][n - 1] || '🙂', label: `${n}번`, color: n === 1 ? '#c99a06' : '#56655a' }));
+const prizeBoxes = (labels, X, BOT) => labels.map((x, c) => `<g class="prize" data-c="${c}"><rect x="${X(c) - 26}" y="${BOT + 4}" width="52" height="38" rx="7" fill="${x.color}"/>`
+  + `<text x="${X(c)}" y="${BOT + 18}" font-size="13">${esc(x.icon)}</text><text x="${X(c)}" y="${BOT + 34}" font-size="10">${esc(x.label)}</text></g>`).join('');
+/** 사다리 출발 칸 고르기(방장이 정한 몇 초 동안): 가로줄은 가려 두고 아래 결과만 보여 준다. 빈 칸을 누르면 고르고, 다른 빈 칸을 누르면 바꾼다 */
+let ladderTick = null;
+function renderLadderPick(v) {
+  let box = $('ladderPick');
+  const L = v && v.ladderPick;
+  if (!L) { if (box) { box.remove(); clearInterval(ladderTick); } return; }
+  if (!box) {
+    box = document.createElement('div'); box.id = 'ladderPick'; box.className = 'modal roulette';
+    box.addEventListener('click', e => { const c = e.target.closest('[data-col]'); if (c) session.dispatch({ type: 'ladder', col: Number(c.dataset.col) }); });
+    document.body.appendChild(box);
+    clearInterval(ladderTick);
+    ladderTick = setInterval(() => { const el = box.querySelector('.lp-left'); if (el) el.textContent = `${Math.max(0, Math.ceil((box.until - Date.now()) / 1000))}초`; }, 200);
+  }
+  box.until = Date.now() + (v.ladderLeft || 0);
+  const who = v.players.map((p, i) => (i === v.seat ? '나' : p.name.replace(/ \(어려움\)$/, '')));
+  const { cols, picks } = L, W = LAD.PAD * 2 + LAD.GAP * (cols - 1), BOT = LAD.TOP + LAD.ROW * (LADDER_ROWS + 1), H = BOT + 44, X = c => LAD.PAD + c * LAD.GAP;
+  const rails = Array.from({ length: cols }, (_, c) => `<line class="rail" x1="${X(c)}" y1="${LAD.TOP}" x2="${X(c)}" y2="${BOT}"/>`).join('');
+  const cover = `<rect class="lp-cover" x="${X(0) - 16}" y="${LAD.TOP + 14}" width="${X(cols - 1) - X(0) + 32}" height="${BOT - LAD.TOP - 28}" rx="10"/><text class="lp-q" x="${W / 2}" y="${(LAD.TOP + BOT) / 2}">?</text>`;
+  const slots = Array.from({ length: cols }, (_, c) => {
+    const i = picks.indexOf(c);
+    if (i >= 0) return `<g class="lp-slot"><circle cx="${X(c)}" cy="${LAD.TOP - 4}" r="9" fill="${LADDER_INK[i % 4]}"/><text class="who" x="${X(c)}" y="${LAD.TOP - 18}" fill="${LADDER_INK[i % 4]}">${esc(ladderName(who[i]))}</text></g>`;
+    return `<g class="lp-slot free" data-col="${c}"><rect x="${X(c) - LAD.GAP / 2}" y="0" width="${LAD.GAP}" height="${BOT}" fill="transparent"/><circle cx="${X(c)}" cy="${LAD.TOP - 4}" r="9"/><text x="${X(c)}" y="${LAD.TOP - 3}">▼</text></g>`;
+  }).join('');
+  const labels = L.kind === 'opener' ? openerLabels(L.prizes) : L.prizes.map(k => EVENTS[k]);
+  box.innerHTML = `<div class="modal-box"><h3>${L.kind === 'opener' ? '누가 먼저 할까요? 🪜' : '이벤트 사다리! 🪜'}</h3>
+    <p class="muted small">출발할 칸을 눌러요 · <b class="lp-left">${Math.ceil((v.ladderLeft || 0) / 1000)}초</b> 안에 안 고르면 남은 칸에서 무작위${L.kind === 'opener' ? '<br>아래 번호가 작은 사람부터 해요' : ''}</p>
+    <div class="ladder"><svg viewBox="0 0 ${W} ${H}">${rails}${cover}${prizeBoxes(labels, X, BOT)}${slots}</svg></div>
+    <p class="lp-state">${who.map((name, i) => `${esc(name)} ${picks[i] != null ? '✅' : '⏳'}`).join(' · ')}</p></div>`;
+}
 /** 사다리 타기: 각자 출발 칸에서 선이 동시에 내려가며 가로줄을 탈 때마다 딸깍, 닿은 아래 칸이 결과 */
 function climbLadder({ title, ladder, labels, who, result, hold = 1300, done = () => {} }) {
-  const { cols, rungs, starts } = ladder;
-  const GAP = 64, PAD = 32, TOP = 34, ROW = 26, W = PAD * 2 + GAP * (cols - 1), BOT = TOP + ROW * (rungs.length + 1), H = BOT + 44;
+  const { cols, rungs, starts } = ladder, { GAP, PAD, TOP, ROW } = LAD;
+  const W = PAD * 2 + GAP * (cols - 1), BOT = TOP + ROW * (rungs.length + 1), H = BOT + 44;
   const X = c => PAD + c * GAP, Y = r => TOP + ROW * (r + 1);
-  const short = s => ([...s].length > 5 ? [...s].slice(0, 4).join('') + '…' : s);   // '컴퓨터 1'까지는 다 보이게
   const rails = Array.from({ length: cols }, (_, c) => `<line class="rail" x1="${X(c)}" y1="${TOP}" x2="${X(c)}" y2="${BOT}"/>`).join('');
   const bars = rungs.map((row, r) => row.map(c => `<line class="rail" x1="${X(c)}" y1="${Y(r)}" x2="${X(c + 1)}" y2="${Y(r)}"/>`).join('')).join('');
   const ends = starts.map(c => ladderWalk(ladder, c));
@@ -652,9 +682,8 @@ function climbLadder({ title, ladder, labels, who, result, hold = 1300, done = (
     cs.slice(1).forEach((c, r) => { if (c !== cs[r]) d += `L${X(cs[r])} ${Y(r)}L${X(c)} ${Y(r)}`; });
     return `<path class="trail" pathLength="1" stroke="${LADDER_INK[i % 4]}" d="${d}L${X(cs.at(-1))} ${BOT}"/>`;
   }).join('');
-  const tags = starts.map((c, i) => `<text class="who" x="${X(c)}" y="${TOP - 12}" fill="${LADDER_INK[i % 4]}">${esc(short(who[i]))}</text>`).join('');
-  const boxes = labels.map((x, c) => `<g class="prize" data-c="${c}"><rect x="${X(c) - 29}" y="${BOT + 4}" width="58" height="38" rx="7" fill="${x.color}"/>`
-    + `<text x="${X(c)}" y="${BOT + 18}" font-size="13">${esc(x.icon)}</text><text x="${X(c)}" y="${BOT + 34}" font-size="10">${esc(x.label)}</text></g>`).join('');
+  const tags = starts.map((c, i) => `<text class="who" x="${X(c)}" y="${TOP - 12}" fill="${LADDER_INK[i % 4]}">${esc(ladderName(who[i]))}</text>`).join('');
+  const boxes = prizeBoxes(labels, X, BOT);
   const box = document.createElement('div'); box.className = 'modal roulette';
   box.innerHTML = `<div class="modal-box"><h3>${esc(title)}</h3><div class="ladder"><svg viewBox="0 0 ${W} ${H}">${rails}${bars}${boxes}${trails}${tags}</svg></div><div class="result">&nbsp;</div></div>`;
   document.body.appendChild(box);

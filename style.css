@@ -458,7 +458,8 @@ body.light .hero-tiles .tile, body.light .tile { box-shadow: 0 1px 3px rgba(0,0,
 @keyframes winbob { 50% { transform: translateY(-6px); } }
 .wheel .confetti, .ladder .confetti, .reveal .confetti { position: absolute; left: 50%; top: 50%; width: 8px; height: 12px; margin: -6px 0 0 -4px; border-radius: 2px; pointer-events: none; animation: confetti 1.2s cubic-bezier(.15,.7,.3,1) forwards; }
 @keyframes confetti { 0% { transform: translate(0, 0) rotate(0); opacity: 1; } 100% { transform: translate(var(--x), var(--y)) rotate(var(--r)); opacity: 0; } }
-.ladder { position: relative; width: min(300px, 78vw); margin: 4px auto 0; }
+.ladder { position: relative; width: min(340px, 80vw); margin: 4px auto 0; }
+.roulette .modal-box:has(.ladder) { max-width: 390px; }
 .ladder svg { width: 100%; display: block; overflow: visible; }
 .ladder .rail { stroke: #cdbb8a; stroke-width: 3; stroke-linecap: round; }
 .ladder .trail { fill: none; stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: 1; filter: drop-shadow(0 0 3px rgba(0,0,0,.6)); }
@@ -469,6 +470,15 @@ body.light .hero-tiles .tile, body.light .tile { box-shadow: 0 1px 3px rgba(0,0,
 .ladder .prize rect { stroke: rgba(255,255,255,.5); stroke-width: 1; transition: opacity .3s; }
 .ladder.done .prize:not(.win) { opacity: .35; }
 .ladder.done .prize.win rect { stroke: #fff; stroke-width: 3; }
+/* 사다리 출발 칸 고르기: 가로줄은 가림 */
+.ladder .lp-cover { fill: #1d1a12; stroke: #cdbb8a; stroke-width: 1.2; stroke-dasharray: 5 4; }
+.ladder .lp-q { fill: #cdbb8a; font-size: 44px; font-weight: 800; text-anchor: middle; dominant-baseline: middle; }
+.ladder .lp-slot.free { cursor: pointer; }
+.ladder .lp-slot.free circle { fill: #26352a; stroke: var(--accent); stroke-width: 2; animation: lpPulse .8s ease-in-out infinite alternate; }
+.ladder .lp-slot.free:hover circle { fill: #3c5a40; }
+.ladder .lp-slot.free text { fill: var(--accent); font-size: 9px; text-anchor: middle; dominant-baseline: middle; pointer-events: none; }
+@keyframes lpPulse { to { stroke-width: 4; } }
+.lp-state { margin: 12px 0 0; font-size: 14px; }
 /* 판 시작: 주사위·타일 뽑기 */
 .reveal { position: relative; display: flex; justify-content: center; gap: 12px; flex-wrap: wrap; margin: 6px 0 0; }
 .rv { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 10px; border-radius: 12px; background: rgba(255,255,255,.06); min-width: 66px; transition: transform .3s, background .3s; }

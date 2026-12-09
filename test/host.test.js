@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { GameHost, IN_GAME, AWAY_WAIT_MS, INTERRUPT_GRACE_MS, DRAFT_MS } from '../js/host.js';
-import { ITEMS } from '../js/game.js';
+import { GameHost, IN_GAME, AWAY_WAIT_MS, INTERRUPT_GRACE_MS, DRAFT_MS, LADDER_MS } from '../js/host.js';
+import { ITEMS, startLadder, LADDER_COLS } from '../js/game.js';
 
 const seeded = (s => () => (s = (s * 16807) % 2147483647) / 2147483647)(7);
 function mkHost() {
@@ -309,6 +309,32 @@ test('이벤트 룰렛 간격: 1~50바퀴 아무 수나 받고 게임에 넘긴�
   const v = sent.filter(x => x.msg.t === 'state' && x.seat === 0).at(-1).msg.view;
   assert.equal(v.eventEvery, 10); assert.equal(v.eventIn, 10);
   h.setEvents(3); assert.equal(h.events, 10);   // 게임 중엔 안 바뀜
+});
+
+test('사다리 고르기: 고르는 동안 다른 행동·차례 시계가 멈추고, 다 고르면 바로, 아니면 5초 뒤 남은 칸으로 탄다', () => {
+  const { h, sent, timers } = mkHost();
+  h.addHuman('A', 'ta'); h.addHuman('B', 'tb'); h.setTurnLimit(30);
+  h.start(seeded);
+  if (h.game.ladderPick) h.endLadder();
+  const g = h.game, seat = g.turn, other = 1 - seat;
+  const last = () => sent.filter(x => x.msg.t === 'state' && x.seat === other).at(-1).msg.view;
+  startLadder(g, 'event'); h.afterChange(true);
+  assert.equal(h.deadline, null);
+  assert.ok(timers.some(t => t.ms === LADDER_MS));
+  assert.equal(last().ladderPick.rungs, undefined);   // 가로줄은 다 고른 뒤에
+  assert.equal(last().ladderPick.cols, LADDER_COLS); assert.ok(last().ladderLeft > 0);
+  assert.equal(h.applyAction(seat, { type: 'draw' }).ok, false);
+  assert.ok(h.applyAction(seat, { type: 'ladder', col: 2 }).ok);
+  assert.equal(h.applyAction(other, { type: 'ladder', col: 2 }).ok, false);
+  assert.ok(h.game.ladderPick);
+  assert.ok(h.applyAction(other, { type: 'ladder', col: 5 }).ok);
+  assert.equal(h.game.ladderPick, null);
+  assert.deepEqual(last().event.ladder.starts, seat === 0 ? [2, 5] : [5, 2]);
+  assert.ok(h.deadline);
+  startLadder(g, 'event'); h.afterChange(true);
+  timers.filter(t => t.ms === LADDER_MS).at(-1).f();
+  assert.equal(h.game.ladderPick, null);
+  assert.equal(new Set(last().event.ladder.starts).size, 2);
 });
 
 test('채팅: 로비에서도 보내지고 모두에게 같은 목록이 가며, 빈 글·연타는 막는다', () => {

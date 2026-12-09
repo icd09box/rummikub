@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createGame, current, moveTiles, endTurn, drawTile, resetTurn, runCpuTurn, undoMove, useItem, checkTurn, lapsToEvent, wheelPick, ladderWalk, ITEMS } from '../js/game.js';
+import { createGame, current, moveTiles, endTurn, drawTile, resetTurn, runCpuTurn, undoMove, useItem, checkTurn, lapsToEvent, wheelPick, ladderWalk, startLadder, pickLadder, finishLadder, LADDER_COLS, ITEMS } from '../js/game.js';
 import { buildView } from '../js/view.js';
 
 const seeded = (s => () => (s = (s * 16807) % 2147483647) / 2147483647)(42);
@@ -195,8 +195,8 @@ test('이벤트 돌림판: 정한 바퀴마다 한 번, 바늘마다 가리킨 �
         const lad = h.event.ladder;
         if (lad) {
           seen.ladder++;
-          assert.equal(lad.cols, 4); assert.equal(lad.prizes.length, 4); assert.equal(new Set(lad.starts).size, 2);
-          assert.ok(lad.rungs.every(row => row.every(c => c >= 0 && c < 3 && !row.includes(c + 1))));   // 한 칸에 양쪽 가로줄 없음
+          assert.equal(lad.cols, LADDER_COLS); assert.equal(new Set(lad.prizes).size, LADDER_COLS); assert.equal(new Set(lad.starts).size, 2);   // 아래 칸은 서로 다른 결과
+          assert.ok(lad.rungs.every(row => row.every(c => c >= 0 && c < lad.cols - 1 && !row.includes(c + 1))));   // 한 칸에 양쪽 가로줄 없음
           assert.deepEqual(h.event.results, lad.starts.map(c => lad.prizes[walk(lad, c)]));
           assert.deepEqual(lad.starts.map(c => ladderWalk(lad, c).at(-1)), lad.starts.map(c => walk(lad, c)));
         } else {
@@ -211,6 +211,50 @@ test('이벤트 돌림판: 정한 바퀴마다 한 번, 바늘마다 가리킨 �
     }
   }
   assert.ok(seen.wheel > 0 && seen.ladder > 0, JSON.stringify(seen));   // 돌림판·사다리가 섞여 나온다
+});
+
+test('사다리 고르기(온라인): 이벤트 차례에 멈춰 각자 출발 칸을 고르고(바꾸기 가능), 안 고른 사람은 남은 칸, 고른 칸에서 내려간 결과를 받는다', () => {
+  let seen = 0;
+  for (let r = 0; r < 80 && seen < 6; r++) {
+    const g = createGame([{ name: 'A' }, { name: 'B', type: 'cpu' }, { name: 'C' }], Math.random, { events: true, eventEvery: 1, eventKinds: ['miss', 'draw1', 'dump1'], chooseLadder: true });
+    if (g.ladderPick) finishLadder(g);   // 순서 정하기가 사다리였으면 먼저 끝낸다
+    const first = g.turn;
+    for (let i = 0; i < 3; i++) drawTile(g);
+    if (!g.ladderPick) continue;   // 돌림판이 나온 판
+    seen++;
+    const L = g.ladderPick, no = g.turnNo;
+    assert.equal(L.kind, 'event'); assert.equal(L.cols, LADDER_COLS);
+    for (const k of ['miss', 'draw1', 'dump1']) assert.equal(L.prizes.filter(x => x === k).length, 2);   // 종류가 칸보다 적으면 고르게 되풀이
+    assert.ok(L.picks[1] != null && L.picks[0] == null && L.picks[2] == null);   // 컴퓨터는 바로 고른다
+    assert.equal(pickLadder(g, 0, L.picks[1]).ok, false);   // 남이 고른 칸
+    assert.equal(pickLadder(g, 0, LADDER_COLS).ok, false);
+    const free = [...Array(L.cols).keys()].filter(c => c !== L.picks[1]);
+    assert.ok(pickLadder(g, 0, free[0]).ok); assert.ok(pickLadder(g, 0, free[1]).ok);
+    finishLadder(g);
+    assert.equal(g.ladderPick, null);
+    const lad = g.event.ladder;
+    assert.equal(lad.starts[0], free[1]); assert.equal(new Set(lad.starts).size, 3);
+    assert.deepEqual(g.event.results, lad.starts.map(c => lad.prizes[ladderWalk(lad, c).at(-1)]));
+    assert.equal(g.event.from, no); assert.equal(g.turn, first);   // 한 바퀴 돌아 다시 처음 사람 차례
+    assert.deepEqual(g.snapshot.rack.map(t => t.id), current(g).rack.map(t => t.id));   // 사다리 결과를 받은 손으로 차례 시작
+    assert.equal(tileCount(g), 106);
+  }
+  assert.ok(seen > 0);
+});
+
+test('사다리 순서 정하기(온라인): 아래 번호 1~칸 수 중 가장 작은 번호에 닿은 사람부터', () => {
+  for (let r = 0; r < 30; r++) {
+    const g = createGame([{ name: 'A' }, { name: 'B' }], Math.random, { chooseLadder: true });
+    if (!g.ladderPick) startLadder(g, 'opener');
+    assert.deepEqual([...g.ladderPick.prizes].sort((a, b) => a - b), Array.from({ length: LADDER_COLS }, (_, i) => i + 1));
+    pickLadder(g, 1, 4);
+    finishLadder(g);
+    const lad = g.openerLadder, got = lad.starts.map(c => lad.prizes[ladderWalk(lad, c).at(-1)]);
+    assert.equal(lad.starts[1], 4); assert.notEqual(lad.starts[0], 4);
+    assert.equal(g.turn, got.indexOf(Math.min(...got)));
+    assert.deepEqual(g.snapshot.rack.map(t => t.id), current(g).rack.map(t => t.id));
+  }
+  assert.equal(createGame([{ name: 'A' }, { name: 'B' }]).ladderPick, undefined);   // 혼자 하기는 고르기 없음
 });
 
 test('이벤트 칸: 대박·버리기·먹기·쪽박', () => {

@@ -1,8 +1,9 @@
 // 방장(호스트) 로직: 자리 배정, 행동 검증·적용, 각 참가자 시점 view 전송. 네트워크 구현에 독립.
-import { createGame, current, moveTiles, endTurn, drawTile, resetTurn, undoMove, runCpuTurn, useItem, EVENT_GAP_MAX, ITEMS, itemKeysFor } from './game.js';
+import { createGame, current, moveTiles, endTurn, drawTile, resetTurn, undoMove, runCpuTurn, useItem, pickLadder, finishLadder, EVENT_GAP_MAX, ITEMS, itemKeysFor } from './game.js';
 import { buildView } from './view.js';
 export const FIRST_TURN_DELAY = 5000;   // 판 시작 룰렛(약 4.5초)이 끝난 뒤 컴퓨터가 움직이게
 export const EVENT_TURN_DELAY = 7000;   // 이벤트 돌림판(결과 보기까지 약 6.5초)
+export const LADDER_MS = 5000;   // 사다리 출발 칸 고르는 시간. 지나면 안 고른 사람은 남은 칸에서 무작위
 export const INTERRUPT_GRACE_MS = 5000;   // 차례가 시작되고(룰렛이 끝나고) 이만큼은 끼어들기 아이템을 못 씀. 시작하자마자 끊기 방지
 
 export const TURN_LIMIT_RANGE = [10, 600];   // 직접 입력할 수 있는 한 차례 제한시간(초). 0은 제한 없음
@@ -138,7 +139,7 @@ export class GameHost {
   launch(rng, randomFirst) {
     const totals = this._totals || [];
     const first = randomFirst ? Math.floor(Math.random() * this.seats.length) : 0;
-    this.game = createGame(this.seats.map((s, i) => ({ name: s.name, type: s.type, level: s.level, total: totals[i] || 0, wins: s.wins || 0, items: s.picks || [] })), rng, { round: this.round + 1, first, handSize: this.handSize, items: this.items > 0, itemCount: this.items, timed: this.turnLimit > 0 || this.touchLimit > 0, events: this.events > 0, eventEvery: this.events });
+    this.game = createGame(this.seats.map((s, i) => ({ name: s.name, type: s.type, level: s.level, total: totals[i] || 0, wins: s.wins || 0, items: s.picks || [] })), rng, { round: this.round + 1, first, handSize: this.handSize, items: this.items > 0, itemCount: this.items, timed: this.turnLimit > 0 || this.touchLimit > 0, events: this.events > 0, eventEvery: this.events, chooseLadder: true });
     this.game.players.forEach((p, i) => { p.connected = this.seats[i].connected; });
     this.seats.forEach(s => { s.picks = []; s.ready = false; });
     this.afterChange(true);
@@ -171,6 +172,14 @@ export class GameHost {
     if (a && a.type === 'chat') return this.chat(seat, (this.seats[seat] || {}).name, a.text, seat);
     if (a && a.type === 'pick') return this.pick(seat, a.items, a.ready);
     if (!g || g.phase !== 'playing') return { ok: false, error: '게임이 진행 중이 아닙니다.' };
+    if (g.ladderPick) {
+      if (a.type !== 'ladder') return { ok: false, error: '🪜 사다리 출발 칸을 고르는 중이에요.' };
+      const r = pickLadder(g, seat, a.col);
+      if (!r.ok) return r;
+      if (g.players.every((p, i) => p.type === 'cpu' || p.connected === false || g.ladderPick.picks[i] != null)) this.endLadder();
+      else this.broadcastState();
+      return r;
+    }
     if (a.type === 'item') return this.item(seat, a);
     if (g.turn !== seat) return { ok: false, error: '내 차례가 아닙니다.' };
     let turnEnded = false;
@@ -241,6 +250,7 @@ export class GameHost {
   // ---------- 턴 진행 ----------
   afterChange(newTurn = false) {
     const g = this.game;
+    if (g.ladderPick) return this.waitLadder();
     if (newTurn) {
       this.turnStartedAt = Date.now() + (g.turnNo === 0 ? FIRST_TURN_DELAY : g.event && g.event.from === g.turnNo ? EVENT_TURN_DELAY : 0);
       this.armTimer();
@@ -254,6 +264,18 @@ export class GameHost {
       this.setTimeout(() => { if (g.phase === 'playing' && current(g) === p) { runCpuTurn(g); this.afterChange(true); } }, wait);
     } else if (newTurn && p.connected === false) this.awayDraw();
   }
+  /** 사다리 출발 칸 고르는 동안은 차례 시계·컴퓨터를 멈추고 LADDER_MS 뒤에 마저 정한다(방장 새로고침으로 되살아나도 다시 잼) */
+  waitLadder() {
+    const g = this.game, L = g.ladderPick;
+    if (this._ladderFor !== L) {
+      this._ladderFor = L;
+      this.clearTimer(); this.deadline = null;
+      this.ladderUntil = Date.now() + LADDER_MS;
+      this.setTimeout(() => { if (this.game === g && g.ladderPick === L) this.endLadder(); }, LADDER_MS);
+    }
+    this.broadcastState();
+  }
+  endLadder() { finishLadder(this.game); this.afterChange(true); }
   /** 끊긴 사람 차례: 폰에서 잠깐 다른 앱을 봐도 차례가 날아가지 않게 기다리다가, 그래도 안 오면 대신 뽑는다. 제한시간이 있으면 그 타이머에 맡긴다 */
   awayDraw() {
     if (this.limitFor(this.game.turn)) return;
@@ -286,7 +308,7 @@ export class GameHost {
   clearTimer() { if (this._timer) this.clearTimeout(this._timer); this._timer = null; }
   broadcastState() {
     // 시계가 다른 폰끼리 어긋나지 않게 절대 시각 대신 '남은 ms'를 보낸다
-    const extra = { remaining: this.deadline ? Math.max(0, this.deadline - Date.now()) : null };
+    const extra = { remaining: this.deadline ? Math.max(0, this.deadline - Date.now()) : null, ladderLeft: this.game.ladderPick ? Math.max(0, this.ladderUntil - Date.now()) : null };
     this.seats.forEach((s, i) => {
       if (s.type !== 'human') return;
       this.send(i, { t: 'state', view: buildView(this.game, i, extra) });

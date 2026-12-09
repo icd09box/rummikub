@@ -37,6 +37,8 @@ export function buildView(g, seat, extra = {}) {
     frozen: g.frozen || [],
     locked: !!g.locked,
     opener: g.opener || 'wheel',
+    ladderPick: g.ladderPick ? { id: g.ladderPick.id, kind: g.ladderPick.kind, cols: g.ladderPick.cols, prizes: g.ladderPick.prizes, picks: g.ladderPick.picks } : null,   // 가로줄은 다 고른 뒤에 보여 준다
+    openerLadder: g.openerLadder || null,
     peek: g.peek && g.peek.seat === seat ? g.peek : null,   // 엿본 내용은 쓴 사람에게만
     eventsOn: !!g.eventsOn,
     eventEvery: g.eventsOn ? g.eventEvery : 0,
