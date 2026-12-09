@@ -443,8 +443,19 @@ body.light .hero-tiles .tile, body.light .tile { box-shadow: 0 1px 3px rgba(0,0,
 @keyframes flick { 40% { transform: rotate(-22deg); } }
 .wheel.done .pointer { animation: winbob .5s ease-in-out 2; }
 @keyframes winbob { 50% { transform: translateY(-6px); } }
-.wheel .confetti { position: absolute; left: 50%; top: 50%; width: 8px; height: 12px; margin: -6px 0 0 -4px; border-radius: 2px; pointer-events: none; animation: confetti 1.2s cubic-bezier(.15,.7,.3,1) forwards; }
+.wheel .confetti, .ladder .confetti { position: absolute; left: 50%; top: 50%; width: 8px; height: 12px; margin: -6px 0 0 -4px; border-radius: 2px; pointer-events: none; animation: confetti 1.2s cubic-bezier(.15,.7,.3,1) forwards; }
 @keyframes confetti { 0% { transform: translate(0, 0) rotate(0); opacity: 1; } 100% { transform: translate(var(--x), var(--y)) rotate(var(--r)); opacity: 0; } }
+.ladder { position: relative; width: min(300px, 78vw); margin: 4px auto 0; }
+.ladder svg { width: 100%; display: block; overflow: visible; }
+.ladder .rail { stroke: #cdbb8a; stroke-width: 3; stroke-linecap: round; }
+.ladder .trail { fill: none; stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: 1; filter: drop-shadow(0 0 3px rgba(0,0,0,.6)); }
+.ladder.go .trail { animation: climb var(--dur, 3400ms) linear forwards; }
+@keyframes climb { to { stroke-dashoffset: 0; } }
+.ladder .who { font-size: 11px; font-weight: 800; text-anchor: middle; }
+.ladder .prize text { fill: #fff; font-weight: 800; text-anchor: middle; dominant-baseline: middle; paint-order: stroke; stroke: rgba(0,0,0,.35); stroke-width: 1.4; }
+.ladder .prize rect { stroke: rgba(255,255,255,.5); stroke-width: 1; transition: opacity .3s; }
+.ladder.done .prize:not(.win) { opacity: .35; }
+.ladder.done .prize.win rect { stroke: #fff; stroke-width: 3; }
 .roulette .result.pop { animation: pop .45s cubic-bezier(.2,1.6,.4,1); }
 @keyframes pop { 0% { transform: scale(.5); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
 .roulette .result { margin: 14px 0 0; font-size: 18px; min-height: 2.6em; }

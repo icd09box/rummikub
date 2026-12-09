@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createGame, current, moveTiles, endTurn, drawTile, resetTurn, runCpuTurn, undoMove, useItem, checkTurn, lapsToEvent, wheelPick, ITEMS } from '../js/game.js';
+import { createGame, current, moveTiles, endTurn, drawTile, resetTurn, runCpuTurn, undoMove, useItem, checkTurn, lapsToEvent, wheelPick, ladderWalk, ITEMS } from '../js/game.js';
 import { buildView } from '../js/view.js';
 
 const seeded = (s => () => (s = (s * 16807) % 2147483647) / 2147483647)(42);
@@ -184,17 +184,33 @@ test('이벤트 돌림판: 정한 바퀴마다 한 번, 바늘마다 가리킨 �
   const layout = ['jackpot', 'miss', 'draw1', 'bust'];
   assert.equal(wheelPick(layout, 0), 'jackpot'); assert.equal(wheelPick(layout, 360 * 1 / 8 + 1), 'miss');
   assert.equal(wheelPick(layout, -1), 'bust');
+  // 사다리: 줄마다 오른쪽 가로줄이면 오른쪽, 왼쪽 가로줄이면 왼쪽으로
+  const walk = (lad, c) => { for (const row of lad.rungs) c = row.includes(c) ? c + 1 : row.includes(c - 1) ? c - 1 : c; return c; };
+  const seen = { wheel: 0, ladder: 0 };
   for (let r = 0; r < 150; r++) {
     const h = createGame([{ name: 'A' }, { name: 'B', type: 'cpu' }], Math.random, { items: true, events: true, eventEvery: 3 });
     for (let i = 0; i < 40 && h.phase === 'playing'; i++) {
       drawTile(h);
-      if (h.event && h.event.from === h.turnNo) assert.deepEqual(h.event.results, h.players.map((_, k) => wheelPick(h.event.layout, k * 180 - h.event.angle)));
+      if (h.event && h.event.from === h.turnNo) {
+        const lad = h.event.ladder;
+        if (lad) {
+          seen.ladder++;
+          assert.equal(lad.cols, 4); assert.equal(lad.prizes.length, 4); assert.equal(new Set(lad.starts).size, 2);
+          assert.ok(lad.rungs.every(row => row.every(c => c >= 0 && c < 3 && !row.includes(c + 1))));   // 한 칸에 양쪽 가로줄 없음
+          assert.deepEqual(h.event.results, lad.starts.map(c => lad.prizes[walk(lad, c)]));
+          assert.deepEqual(lad.starts.map(c => ladderWalk(lad, c).at(-1)), lad.starts.map(c => walk(lad, c)));
+        } else {
+          seen.wheel++;
+          assert.deepEqual(h.event.results, h.players.map((_, k) => wheelPick(h.event.layout, k * 180 - h.event.angle)));
+        }
+      }
       assert.equal(tileCount(h), 106);
       const ids = [...h.pool, ...h.players.flatMap(p => p.rack)].map(t => t.id);
       assert.equal(new Set(ids).size, ids.length);
       assert.ok(h.players.every(p => p.rack.length > 0));
     }
   }
+  assert.ok(seen.wheel > 0 && seen.ladder > 0, JSON.stringify(seen));   // 돌림판·사다리가 섞여 나온다
 });
 
 test('이벤트 칸: 대박·버리기·먹기·쪽박', () => {

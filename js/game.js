@@ -229,20 +229,43 @@ function advance(g) {
   beginTurn(g);
 }
 
-/** eventEvery 바퀴마다 돌림판: 칸 순서를 섞고 한 번 돌려, 자리마다 둘레에 고르게 놓인 바늘이 가리킨 칸을 받는다(차례 시작 전이라 손을 바로 바꿔도 된다) */
+/** eventEvery 바퀴마다 돌림판이나 사다리(반반). 돌림판: 칸 순서를 섞고 한 번 돌려, 자리마다 둘레에 고르게 놓인 바늘이 가리킨 칸을 받는다.
+ *  사다리: 아래 칸마다 칸 크기 비율로 결과를 뽑고, 각자 무작위 위 칸에서 내려가 닿은 칸을 받는다(차례 시작 전이라 손을 바로 바꿔도 된다) */
 function rollEvent(g, rng = Math.random) {
   const n = g.players.length;
   // 쉬기로 차례를 건너뛰면 같은 turnNo로 다시 불리니 한 번만
   if (g.turnNo === 0 || g.turnNo % (g.eventEvery * n) !== 0 || !g.eventKinds.length || (g.event && g.event.from === g.turnNo)) return;
-  const layout = shuffle(g.eventKinds, rng);
-  const angle = rng() * 360;
-  const results = g.players.map((_, i) => wheelPick(layout, i * 360 / n - angle));
+  let shape, results;
+  if (rng() < 0.5) {
+    const layout = shuffle(g.eventKinds, rng), angle = rng() * 360;
+    results = g.players.map((_, i) => wheelPick(layout, i * 360 / n - angle));
+    shape = { layout, angle };
+  } else {
+    const ladder = makeLadder(n, g.eventKinds, rng);
+    results = ladder.starts.map(c => ladder.prizes[ladderWalk(ladder, c).at(-1)]);
+    shape = { ladder };
+  }
   const notes = {}, say = (seat, s) => (notes[seat] ||= []).push(s);
   results.forEach((kind, i) => applyWheel(g, g.players[i], kind, say, rng));
   const peeks = {};
   results.forEach((kind, i) => { if (kind === 'peek') peeks[i] = g.players.filter((_, j) => j !== i).map(o => ({ name: o.name, tiles: o.rack.map(t => ({ ...t })) })); });
-  g.event = { id: ++g.seq, from: g.turnNo, layout, angle, results, notes: Object.fromEntries(Object.entries(notes).map(([k, v]) => [k, v.join(' ')])), peeks };
-  g.log.push(`🎰 이벤트: ${results.map((k, i) => `${g.players[i].name} ${EVENTS[k].icon} ${EVENTS[k].name}`).join(', ')}`);
+  g.event = { id: ++g.seq, from: g.turnNo, ...shape, results, notes: Object.fromEntries(Object.entries(notes).map(([k, v]) => [k, v.join(' ')])), peeks };
+  g.log.push(`${shape.ladder ? '🪜' : '🎰'} 이벤트: ${results.map((k, i) => `${g.players[i].name} ${EVENTS[k].icon} ${EVENTS[k].name}`).join(', ')}`);
+}
+export const LADDER_COLS = 4, LADDER_ROWS = 7;
+/** 사다리: rungs[줄] = 그 줄에서 오른쪽 칸과 이어진 왼쪽 칸 번호들(한 칸에 가로줄이 양쪽으로 붙지 않게), prizes[아래 칸], starts[자리] = 출발 칸 */
+function makeLadder(n, kinds, rng) {
+  const cols = Math.max(n, LADDER_COLS);
+  const rungs = Array.from({ length: LADDER_ROWS }, () => { const row = []; for (let c = 0; c < cols - 1; c++) if (!row.includes(c - 1) && rng() < 0.45) row.push(c); return row; });
+  const total = kinds.reduce((s, k) => s + EVENTS[k].w, 0);
+  const prizes = Array.from({ length: cols }, () => { let r = rng() * total; return kinds.find(k => (r -= EVENTS[k].w) < 0) || kinds.at(-1); });
+  return { cols, rungs, prizes, starts: shuffle([...Array(cols).keys()], rng).slice(0, n) };
+}
+/** c 칸에서 내려갈 때 줄마다 지난 뒤의 칸(첫 값은 출발, 끝 값이 도착). 화면도 이걸로 그려서 보이는 길과 받는 결과가 같다 */
+export function ladderWalk(ladder, c) {
+  const cs = [c];
+  for (const row of ladder.rungs) { if (row.includes(c)) c++; else if (row.includes(c - 1)) c--; cs.push(c); }
+  return cs;
 }
 const pickN = (arr, k, rng) => { const a = arr.slice(), out = []; while (out.length < k && a.length) out.push(a.splice(Math.floor(rng() * a.length), 1)[0]); return out; };
 function applyWheel(g, pl, kind, say, rng) {

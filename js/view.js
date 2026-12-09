@@ -39,7 +39,7 @@ export function buildView(g, seat, extra = {}) {
     eventsOn: !!g.eventsOn,
     eventEvery: g.eventsOn ? g.eventEvery : 0,
     eventIn: g.eventsOn ? lapsToEvent(g) : 0,
-    event: g.event ? { id: g.event.id, from: g.event.from, layout: g.event.layout, angle: g.event.angle, results: g.event.results, note: g.event.notes[seat] || null, peek: g.event.peeks[seat] || null } : null,
+    event: g.event ? { id: g.event.id, from: g.event.from, layout: g.event.layout, angle: g.event.angle, ladder: g.event.ladder || null, results: g.event.results, note: g.event.notes[seat] || null, peek: g.event.peeks[seat] || null } : null,
     ...extra,
   };
 }

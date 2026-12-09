@@ -1,4 +1,4 @@
-import { createGame, current, moveTiles, endTurn, drawTile, resetTurn, undoMove, MIN_PLAYERS, MAX_PLAYERS, runCpuTurn, maxHandSize, ITEMS, EVENTS } from './game.js';
+import { createGame, current, moveTiles, endTurn, drawTile, resetTurn, undoMove, MIN_PLAYERS, MAX_PLAYERS, runCpuTurn, maxHandSize, ITEMS, EVENTS, ladderWalk } from './game.js';
 import { analyzeSet, COLORS, canExtend, offendingTiles } from './rules.js';
 import { EMOJIS } from './host.js';
 import { buildView } from './view.js';
@@ -361,9 +361,10 @@ function showFunEvents(v, rk) {
     funSeen.event = v.event.id;
     const ev = v.event, mine = ev.results[v.seat];
     const who = v.players.map((p, i) => (i === v.seat ? '나' : p.name.replace(/ \(어려움\)$/, '')));
-    spinWheel({
-      title: '이벤트 룰렛!',
-      segs: ev.layout.map(k => ({ icon: EVENTS[k].icon, text: EVENTS[k].label, color: EVENTS[k].color, size: EVENTS[k].w })),
+    (ev.ladder ? climbLadder : spinWheel)({
+      title: ev.ladder ? '이벤트 사다리!' : '이벤트 룰렛!',
+      ladder: ev.ladder, who,
+      segs: ev.ladder ? null : ev.layout.map(k => ({ icon: EVENTS[k].icon, text: EVENTS[k].label, color: EVENTS[k].color, size: EVENTS[k].w })),
       pointers: who.map(label => ({ label })),
       finalAngle: ev.angle,
       result: ev.results.map((k, i) => `<div class="wl ${EVENTS[k].tone}">${esc(who[i])}: <b>${esc(EVENTS[k].icon + ' ' + EVENTS[k].name)}</b></div>`).join(''),
@@ -527,17 +528,72 @@ function spinWheel({ title, segs, pointers, finalAngle, result, hold = 1300, don
     wheel.classList.add('done');
     const res = box.querySelector('.result');
     res.innerHTML = result; res.classList.add('pop');
-    for (let i = 0; i < 36; i++) {
-      const c = document.createElement('i'); c.className = 'confetti';
-      const ang = Math.random() * Math.PI * 2, dist = 90 + Math.random() * 110;
-      c.style.cssText = `--x:${(Math.cos(ang) * dist).toFixed(0)}px;--y:${(Math.sin(ang) * dist + 60).toFixed(0)}px;--r:${Math.floor(Math.random() * 720 - 360)}deg;background:${['#d33', '#2466d6', '#e68a1a', '#2f8f3a', '#8a2be2', '#ffd54a'][i % 6]};animation-delay:${(Math.random() * 0.12).toFixed(2)}s`;
-      wheel.appendChild(c);
-    }
-    beep(784, 0.35, 1046);
-    try { navigator.vibrate && navigator.vibrate([40, 30, 80]); } catch {}
+    celebrate(wheel);
     setTimeout(close, hold);
   };
   requestAnimationFrame(frame);
+}
+/** 결과 나올 때 꽃가루·소리·진동 */
+function celebrate(el) {
+  for (let i = 0; i < 36; i++) {
+    const c = document.createElement('i'); c.className = 'confetti';
+    const ang = Math.random() * Math.PI * 2, dist = 90 + Math.random() * 110;
+    c.style.cssText = `--x:${(Math.cos(ang) * dist).toFixed(0)}px;--y:${(Math.sin(ang) * dist + 60).toFixed(0)}px;--r:${Math.floor(Math.random() * 720 - 360)}deg;background:${['#d33', '#2466d6', '#e68a1a', '#2f8f3a', '#8a2be2', '#ffd54a'][i % 6]};animation-delay:${(Math.random() * 0.12).toFixed(2)}s`;
+    el.appendChild(c);
+  }
+  beep(784, 0.35, 1046);
+  try { navigator.vibrate && navigator.vibrate([40, 30, 80]); } catch {}
+}
+const LADDER_INK = ['#ffd54a', '#4fc3f7', '#ff8a65', '#ce93d8'];
+/** 사다리 타기: 각자 출발 칸에서 선이 동시에 내려가며 가로줄을 탈 때마다 딸깍, 닿은 아래 칸이 결과 */
+function climbLadder({ title, ladder, who, result, hold = 1300, done = () => {} }) {
+  const { cols, rungs, prizes, starts } = ladder;
+  const GAP = 64, PAD = 32, TOP = 34, ROW = 26, W = PAD * 2 + GAP * (cols - 1), BOT = TOP + ROW * (rungs.length + 1), H = BOT + 44;
+  const X = c => PAD + c * GAP, Y = r => TOP + ROW * (r + 1);
+  const short = s => ([...s].length > 5 ? [...s].slice(0, 4).join('') + '…' : s);   // '컴퓨터 1'까지는 다 보이게
+  const rails = Array.from({ length: cols }, (_, c) => `<line class="rail" x1="${X(c)}" y1="${TOP}" x2="${X(c)}" y2="${BOT}"/>`).join('');
+  const bars = rungs.map((row, r) => row.map(c => `<line class="rail" x1="${X(c)}" y1="${Y(r)}" x2="${X(c + 1)}" y2="${Y(r)}"/>`).join('')).join('');
+  const ends = starts.map(c => ladderWalk(ladder, c));
+  const trails = ends.map((cs, i) => {
+    let d = `M${X(cs[0])} ${TOP}`;
+    cs.slice(1).forEach((c, r) => { if (c !== cs[r]) d += `L${X(cs[r])} ${Y(r)}L${X(c)} ${Y(r)}`; });
+    return `<path class="trail" pathLength="1" stroke="${LADDER_INK[i % 4]}" d="${d}L${X(cs.at(-1))} ${BOT}"/>`;
+  }).join('');
+  const tags = starts.map((c, i) => `<text class="who" x="${X(c)}" y="${TOP - 12}" fill="${LADDER_INK[i % 4]}">${esc(short(who[i]))}</text>`).join('');
+  const boxes = prizes.map((k, c) => `<g class="prize" data-c="${c}"><rect x="${X(c) - 29}" y="${BOT + 4}" width="58" height="38" rx="7" fill="${EVENTS[k].color}"/>`
+    + `<text x="${X(c)}" y="${BOT + 18}" font-size="13">${esc(EVENTS[k].icon)}</text><text x="${X(c)}" y="${BOT + 34}" font-size="10">${esc(EVENTS[k].label)}</text></g>`).join('');
+  const box = document.createElement('div'); box.className = 'modal roulette';
+  box.innerHTML = `<div class="modal-box"><h3>${esc(title)}</h3><div class="ladder"><svg viewBox="0 0 ${W} ${H}">${rails}${bars}${boxes}${trails}${tags}</svg></div><div class="result">&nbsp;</div></div>`;
+  document.body.appendChild(box);
+  const lad = box.querySelector('.ladder');
+  let closed = false;
+  const timers = [];
+  const close = () => { if (closed) return; closed = true; timers.forEach(clearTimeout); box.remove(); done(); };
+  box.addEventListener('click', close);
+  const reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const dur = reduce ? 900 : 3400;
+  lad.style.setProperty('--dur', dur + 'ms');
+  // 선이 고른 속도로 그려지니 길이 비율로 가로줄 타는 순간을 잡아 딸깍
+  box.querySelectorAll('.trail').forEach(p => {
+    const len = p.getTotalLength(), segs = p.getAttribute('d').match(/L[^L]+/g) || [];
+    let at = 0, prev = p.getPointAtLength(0);
+    for (const s of segs) {
+      const [x, y] = s.slice(1).split(' ').map(Number);
+      const turn = y === prev.y;
+      if (turn) timers.push(setTimeout(() => beep(1500, 0.03, null, 0.08), at / len * dur));
+      at += Math.hypot(x - prev.x, y - prev.y); prev = { x, y };
+    }
+  });
+  lad.classList.add('go');
+  timers.push(setTimeout(() => {
+    const wins = new Set(ends.map(cs => cs.at(-1)));
+    box.querySelectorAll('.prize').forEach(p => p.classList.toggle('win', wins.has(Number(p.dataset.c))));
+    lad.classList.add('done');
+    const res = box.querySelector('.result');
+    res.innerHTML = result; res.classList.add('pop');
+    celebrate(lad);
+    timers.push(setTimeout(close, hold));
+  }, dur + 150));
 }
 /** 이벤트 돌림판 '엿보기' 결과: 상대들 손 타일을 잠깐 */
 function showReveal(groups) {
