@@ -98,7 +98,7 @@ $('startBtn').addEventListener('click', () => {
 });
 
 function startHost(name, restore = null) {
-  mode = 'host'; playNo++; selected.clear(); customTurn = false;
+  mode = 'host'; playNo++; selected.clear(); customTurn = false; customEvents = false;
   $('lobbyCode').textContent = '연결 중…'; $('qr').innerHTML = '';
   show('lobby');
   try {
@@ -232,7 +232,11 @@ function renderLobby(lobby) {
   if (!tPreset && lobby.touchLimit && document.activeElement !== $('touchLimitCustom')) $('touchLimitCustom').value = lobby.touchLimit;
   $('handSize').value = String(lobby.handSize || 14);
   const items = lobby.items || 0;
-  $('itemCount').value = String(items); $('eventsMode').value = String(lobby.events || 0);
+  $('itemCount').value = String(items);
+  const ePreset = !customEvents && [0, 3, 5, 7, 10].includes(lobby.events || 0);
+  $('eventsMode').value = ePreset ? String(lobby.events || 0) : 'custom';
+  $('eventsCustom').classList.toggle('hidden', ePreset);
+  if (!ePreset && lobby.events && document.activeElement !== $('eventsCustom')) $('eventsCustom').value = lobby.events;
   const hand = lobby.handSize || 14, cap = maxHandSize(Math.max(2, lobby.players.length));
   const sec = s => (s ? `${s}초` : '없음');
   const limits = lobby.touchLimit == null || lobby.touchLimit === lobby.turnLimit ? (lobby.turnLimit ? `턴 제한 ${lobby.turnLimit}초` : '턴 제한 없음') : `턴 제한 💻 ${sec(lobby.turnLimit)} · 📱 ${sec(lobby.touchLimit)}`;
@@ -281,7 +285,19 @@ $('touchLimitCustom').addEventListener('change', () => {
 });
 $('handSize').addEventListener('change', () => session.setHandSize(Number($('handSize').value)));
 $('itemCount').addEventListener('change', () => session.setItems(Number($('itemCount').value)));
-$('eventsMode').addEventListener('change', () => session.setEvents(Number($('eventsMode').value)));
+let customEvents = false;
+$('eventsMode').addEventListener('change', () => {
+  customEvents = $('eventsMode').value === 'custom';
+  if (customEvents) { $('eventsCustom').classList.remove('hidden'); $('eventsCustom').focus(); return; }
+  session.setEvents(Number($('eventsMode').value));
+});
+$('eventsCustom').addEventListener('change', () => {
+  const n = Math.round(Number($('eventsCustom').value));
+  if (!n) return;
+  const s = Math.min(50, Math.max(1, n));
+  $('eventsCustom').value = s;
+  session.setEvents(s);
+});
 $('lobbyStart').addEventListener('click', () => session.start(true));   // 먼저 할 사람은 무작위(룰렛으로 보여 줌)
 
 // ========== 로컬(핫시트) 흐름 ==========

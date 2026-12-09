@@ -287,12 +287,14 @@ test('처음 받는 타일 수를 정하면 그만큼 나눠 주고, 목록에 �
   const h2 = mkHost().h; h2.setHandSize(99); assert.equal(h2.handSize, 14);
 });
 
-test('이벤트 룰렛 간격: 목록에 있는 바퀴만 받고 게임에 넘긴다', () => {
+test('이벤트 룰렛 간격: 1~50바퀴 아무 수나 받고 게임에 넘긴다', () => {
   const { h, sent } = mkHost();
   h.addHuman('A', 'ta'); h.addHuman('B', 'tb');
   h.setEvents(7);
   assert.equal(sent.filter(x => x.msg.t === 'lobby').at(-1).msg.events, 7);
-  h.setEvents(4); assert.equal(h.events, 0);   // 목록에 없으면 끔
+  h.setEvents(1); assert.equal(h.events, 1);
+  h.setEvents(13); assert.equal(h.events, 13);
+  for (const bad of [51, 2.5, -3]) { h.setEvents(bad); assert.equal(h.events, 0); }   // 범위 밖이면 끔
   h.setEvents(10);
   assert.ok(h.start(seeded));
   assert.equal(h.game.eventsOn, true); assert.equal(h.game.eventEvery, 10);

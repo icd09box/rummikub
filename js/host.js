@@ -1,5 +1,5 @@
 // 방장(호스트) 로직: 자리 배정, 행동 검증·적용, 각 참가자 시점 view 전송. 네트워크 구현에 독립.
-import { createGame, current, moveTiles, endTurn, drawTile, resetTurn, undoMove, runCpuTurn, useItem, EVENT_GAPS, ITEMS } from './game.js';
+import { createGame, current, moveTiles, endTurn, drawTile, resetTurn, undoMove, runCpuTurn, useItem, EVENT_GAP_MAX, ITEMS } from './game.js';
 import { buildView } from './view.js';
 export const FIRST_TURN_DELAY = 5000;   // 판 시작 룰렛(약 4.5초)이 끝난 뒤 컴퓨터가 움직이게
 export const EVENT_TURN_DELAY = 7000;   // 이벤트 돌림판(결과 보기까지 약 6.5초)
@@ -10,6 +10,7 @@ export const HAND_SIZES = [7, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30];   // 
 export const CHAT_MAX = 80;
 export const ITEM_COUNTS = [0, 1, 2, 3, 4];   // 한 사람이 처음 받는 아이템 수(공격·방어 몫은 각자 고른다)
 export const AWAY_WAIT_MS = 2 * 60 * 1000;   // 제한시간이 없을 때 끊긴 사람 차례를 대신 넘기기까지 기다리는 시간
+const validGap = n => Number.isInteger(n) && n >= 1 && n <= EVENT_GAP_MAX ? n : 0;
 const validLimit = sec => { const s = Math.round(Number(sec)); return s >= TURN_LIMIT_RANGE[0] && s <= TURN_LIMIT_RANGE[1] ? s : 0; };
 export const IN_GAME = -2;   // addHuman 반환값: 게임 중이라 새 사람은 못 들어옴
 export const EMOJIS = ['👍', '👏', '😂', '🤣', '😊', '😍', '😎', '🤔', '😮', '😱', '😭', '😡', '🥲', '🤯', '😴', '👀', '🔥', '💯', '🎉', '❤️', '💪', '🙏', '🤝', '⏰'];
@@ -48,7 +49,7 @@ export class GameHost {
   /** serialize()한 상태로 되살림. 타이머·CPU 차례는 다시 돈다. */
   restore(data) {
     this.seats = data.seats.map(s => ({ ...s, connected: s.type === 'cpu' || s.token === 'host' }));
-    this.turnLimit = data.turnLimit || 0; this.touchLimit = data.touchLimit ?? null; this.handSize = data.handSize || 14; this.items = ITEM_COUNTS.includes(data.items) ? data.items : 0; this.events = EVENT_GAPS.includes(data.events) ? data.events : 0; this.round = data.round || 0;
+    this.turnLimit = data.turnLimit || 0; this.touchLimit = data.touchLimit ?? null; this.handSize = data.handSize || 14; this.items = ITEM_COUNTS.includes(data.items) ? data.items : 0; this.events = validGap(data.events); this.round = data.round || 0;
     this.game = data.game || null;
     if (this.game) this.game.players.forEach((p, i) => { p.connected = this.seats[i].connected; });
     if (this.game && this.game.phase === 'playing') this.afterChange(true); else if (this.game) this.broadcastState(); else this.broadcastLobby();
@@ -95,7 +96,7 @@ export class GameHost {
     if (this.game || !s || s.type !== 'human' || !ITEM_COUNTS.includes(atk)) return { ok: false, error: '아이템 나누기는 대기방에서만 바꿀 수 있어요.' };
     s.atk = atk; this.broadcastLobby(); return { ok: true };
   }
-  setEvents(n) { if (this.game) return; this.events = EVENT_GAPS.includes(n) ? n : 0; this.broadcastLobby(); }
+  setEvents(n) { if (this.game) return; this.events = validGap(n); this.broadcastLobby(); }
   setHandSize(n) { if (this.game) return; this.handSize = HAND_SIZES.includes(n) ? n : 14; this.broadcastLobby(); }
   lobbyState() {
     return { t: 'lobby', players: this.seats.map((s, i) => ({ name: s.name, type: s.type, connected: s.connected, level: s.level, wins: s.wins || 0, touch: !!s.touch, atk: s.type === 'human' ? this.atkOf(i) : 0 })), turnLimit: this.turnLimit, touchLimit: this.touchLimit, handSize: this.handSize, items: this.items, events: this.events };

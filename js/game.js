@@ -58,7 +58,7 @@ export const EVENTS = {
   skip: { icon: '💤', label: '한 번 쉼', name: '한 번 쉬기', w: 1, tone: 'bad', color: '#455a64' },
   bust: { icon: '💀', label: '쪽박 +5', name: '쪽박! 5장 먹기', w: 1, tone: 'bad', color: '#1a1a1a' },
 };
-export const EVENT_GAPS = [3, 5, 7, 10];   // 방장이 고르는 이벤트 간격(몇 바퀴마다)
+export const EVENT_GAP_MAX = 50;   // 방장이 정하는 이벤트 간격(몇 바퀴마다)의 최대
 export const EVENT_EVERY = 5;
 /** 이번 판 돌림판에 올릴 칸(아이템이 꺼져 있으면 아이템 칸 빼기) */
 export function eventKinds({ items = false } = {}) {
