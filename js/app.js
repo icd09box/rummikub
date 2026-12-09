@@ -120,8 +120,7 @@ function startHost(name, restore = null) {
       onStatus: st => setNetStatus(st),
     });
   } catch (e) { alert(e.message); show('setup'); return; }
-  if (!restore) renderLobby(session.host.lobbyState());
-  show('lobby');
+  if (!restore) { renderLobby(session.host.lobbyState()); show('lobby'); }   // 이어하기는 생성 중에 이미 게임 화면을 그렸다
 }
 // 다른 탭의 '이어하기' 물음에 답하기
 if ('BroadcastChannel' in window) {

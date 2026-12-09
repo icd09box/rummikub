@@ -268,6 +268,11 @@ body.light .chat-list .msg { background: rgba(0,0,0,.06); } body.light .chat-lis
 .tile, .set, .table, .rack, .rack-bar { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 body.is-dragging { touch-action: none; overflow: hidden; overscroll-behavior: none; }
 body.is-dragging .table, body.is-dragging .rack { overflow: hidden; }
+/* PC도 게임 중엔 창 높이에 고정: 기록·바닥이 길어져도 페이지가 늘지 않고 각 칸 안에서 스크롤(아래 폰 규칙이 뒤에 와서 폰은 그쪽 높이를 쓴다) */
+@media (min-width: 721px) {
+  body.in-game { height: 100vh; min-height: 0; overflow: hidden; }
+  body.in-game #game, body.in-game .side, body.in-game .board { min-height: 0; }
+}
 /* 게임 중엔 페이지 자체가 안 움직이게. 높이는 JS가 잰 실제 보이는 높이(--app-h): 100dvh는 안드로이드 하단 내비게이션 바 밑까지 잡혀 타일 칸이 가려진다 */
 @media (max-width: 720px), (max-height: 520px) and (orientation: landscape) and (max-width: 1024px) {
   body.in-game { position: fixed; top: 0; left: 0; right: 0; height: var(--app-h, 100dvh); min-height: 0; overflow: hidden; }
