@@ -172,7 +172,6 @@ export class ClientSession {
     this.name = name;
     this.token = token || makeToken();
     this.touch = touch;
-    this.mySeat = -1;
     this.onLobby = onLobby; this.onState = onState; this.onError = onError; this.onJoined = onJoined; this.onStatus = onStatus || (() => {});
     this.destroyed = false;
     this.attempt = 0;
@@ -211,7 +210,7 @@ export class ClientSession {
     conn.on('open', () => { conn.send({ t: 'join', name: this.name, token: this.token, touch: this.touch, v: APP_VERSION }); });
     conn.on('data', msg => {
       if (!msg || typeof msg !== 'object') return;
-      if (msg.t === 'joined') { this.mySeat = msg.seat; this.attempt = 1; this.everJoined = true; this.lostAt = 0; this.onStatus('ok'); this.onJoined && this.onJoined(msg); }
+      if (msg.t === 'joined') { this.attempt = 1; this.everJoined = true; this.lostAt = 0; this.onStatus('ok'); this.onJoined && this.onJoined(msg); }
       else if (msg.t === 'closed') this.close('방장이 나가서 방이 닫혔어요.');
       else if (msg.t === 'denied') this.close(msg.msg);
       else if (msg.t === 'chat') this.onChat(msg.items);

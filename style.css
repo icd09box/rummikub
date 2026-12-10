@@ -47,7 +47,6 @@ button.primary { background: var(--accent); color: var(--accent-text); border-co
 .set.invalid.changed { border-color: var(--danger); }
 .set:hover { background: rgba(255,255,255,.08); }
 .actions { display: flex; gap: 8px; padding: 8px 14px; background: var(--bar); flex-wrap: wrap; }
-.spacer { flex: 1; }
 .hint { padding: 4px 14px; min-height: 22px; font-size: 13px; color: var(--muted); background: var(--bar); }
 .hint.bad { color: var(--danger); }
 .hint.good { color: var(--accent); }
@@ -60,7 +59,6 @@ button.primary { background: var(--accent); color: var(--accent-text); border-co
 .tile.selected { transform: translateY(-8px); outline: 3px solid var(--accent); }
 .tile.new { box-shadow: 0 0 0 3px var(--accent) inset, 0 0 10px rgba(143,219,36,.7); position: relative; }
 .tile.new::after { content: ''; position: absolute; top: 3px; right: 3px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
-.tile.cpu-hidden { background: #6b7a6c; border-bottom-color: #4b5a4c; color: transparent; }
 
 .scores { margin: 16px auto; border-collapse: collapse; }
 .scores td, .scores th { padding: 6px 14px; border-bottom: 1px solid #456; }
@@ -216,7 +214,6 @@ body.symbols .tile.red::before { content: '●'; }
 body.symbols .tile.blue::before { content: '■'; }
 body.symbols .tile.black::before { content: '▲'; }
 body.symbols .tile.orange::before { content: '◆'; }
-body.symbols .tile.cpu-hidden::before { content: ''; }
 button.on { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
 .scores td.total { font-weight: 700; color: var(--accent); }
 

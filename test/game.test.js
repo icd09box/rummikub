@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createGame, current, moveTiles, endTurn, drawTile, resetTurn, runCpuTurn, undoMove, useItem, checkTurn, lapsToEvent, wheelPick, ladderWalk, startLadder, pickLadder, finishLadder, LADDER_COLS, ITEMS } from '../js/game.js';
+import { createGame, current, moveTiles, endTurn, drawTile, resetTurn, runCpuTurn, undoMove, useItem, lapsToEvent, wheelPick, ladderWalk, startLadder, pickLadder, finishLadder, LADDER_COLS, ITEMS } from '../js/game.js';
 import { buildView } from '../js/view.js';
 
 const seeded = (s => () => (s = (s * 16807) % 2147483647) / 2147483647)(42);

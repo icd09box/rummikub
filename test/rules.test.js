@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createTiles, analyzeGroup, analyzeRun, analyzeSet, validateTurn, rackPenalty } from '../js/rules.js';
+import { createTiles, analyzeGroup, analyzeRun, validateTurn, rackPenalty } from '../js/rules.js';
 
 const T = (color, num, id = Math.random()) => ({ id, color, num, joker: false });
 const J = (id = Math.random()) => ({ id, color: null, num: 0, joker: true });

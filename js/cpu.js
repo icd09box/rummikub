@@ -14,7 +14,6 @@ function candidateSets(rack) {
     const arr = [...byColor.values()];
     if (arr.length >= 3) push(arr);
     if (arr.length >= 2 && jokers.length) push([...arr, jokers[0]]);
-    if (arr.length === 3 && jokers.length) push([...arr, jokers[0]]);
   }
   // 런: 색별로 연속 구간
   for (const c of COLORS) {

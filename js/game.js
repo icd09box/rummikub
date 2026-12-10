@@ -245,14 +245,14 @@ export function drawTile(g) {
   return { ok: true };
 }
 
-const COLOR_KO = { red: '빨강', blue: '파랑', black: '검정', orange: '주황' };
+export const COLOR_KO = { red: '빨강', blue: '파랑', black: '검정', orange: '주황' };
 export function tileLabel(t) { return t.joker ? '조커' : `${COLOR_KO[t.color]} ${t.num}`; }
+/** 묶음 하나의 키(타일 id 정렬) — 순서만 바뀐 묶음은 같은 묶음 */
+export const tableSetKey = s => s.map(t => t.id).sort().join(',');
 /** 다시 짠(새 타일만 더한 게 아닌) 묶음들의 키 목록 */
-const tableSetKey = s => s.map(t => t.id).sort().join(',');
 function rearrangedSetKeys(before, after, placedIds) {
-  const key = s => s.map(t => t.id).sort().join(',');
-  const beforeKeys = new Set(before.map(key));
-  return after.filter(s => { const rest = s.filter(t => !placedIds.has(t.id)); return rest.length > 0 && !beforeKeys.has(key(rest)) && !beforeKeys.has(key(s)); }).map(key);
+  const beforeKeys = new Set(before.map(tableSetKey));
+  return after.filter(s => { const rest = s.filter(t => !placedIds.has(t.id)); return rest.length > 0 && !beforeKeys.has(tableSetKey(rest)) && !beforeKeys.has(tableSetKey(s)); }).map(tableSetKey);
 }
 function advance(g) {
   current(g).traps = [];   // 함정은 걸린 사람의 다음 차례 한 번만

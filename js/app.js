@@ -1,4 +1,4 @@
-import { createGame, current, moveTiles, endTurn, drawTile, resetTurn, undoMove, MIN_PLAYERS, MAX_PLAYERS, runCpuTurn, maxHandSize, ITEMS, EVENTS, ladderWalk, LADDER_ROWS } from './game.js';
+import { createGame, current, moveTiles, endTurn, drawTile, resetTurn, undoMove, MIN_PLAYERS, MAX_PLAYERS, runCpuTurn, maxHandSize, ITEMS, EVENTS, ladderWalk, LADDER_ROWS, tileLabel, COLOR_KO, tableSetKey } from './game.js';
 import { analyzeSet, COLORS, canExtend, offendingTiles } from './rules.js';
 import { EMOJIS } from './host.js';
 import { buildView } from './view.js';
@@ -241,7 +241,7 @@ function renderLobby(lobby) {
   const hand = lobby.handSize || 14, cap = maxHandSize(Math.max(2, lobby.players.length));
   const sec = s => (s ? `${s}초` : '없음');
   const limits = lobby.touchLimit == null || lobby.touchLimit === lobby.turnLimit ? (lobby.turnLimit ? `턴 제한 ${lobby.turnLimit}초` : '턴 제한 없음') : `턴 제한 💻 ${sec(lobby.turnLimit)} · 📱 ${sec(lobby.touchLimit)}`;
-  $('turnLimitView').textContent = `${limits} · 처음 타일 ${hand}장${hand > cap ? ` (${lobby.players.length}명이라 ${cap}장씩)` : ''}${items ? ` · 아이템 ${items}개씩(⚔️ 공격·🛡️ 방어는 각자 나눔)` : ''}${lobby.events ? ` · 이벤트 룰렛 ${lobby.events}바퀴마다` : ''}`;
+  $('turnLimitView').textContent = `${limits} · 처음 타일 ${hand}장${hand > cap ? ` (${lobby.players.length}명이라 ${cap}장씩)` : ''}${items ? ` · 아이템 ${items}개씩(판 시작 전에 각자 고름)` : ''}${lobby.events ? ` · 이벤트 룰렛 ${lobby.events}바퀴마다` : ''}`;
   if (isHost) {
     const n = lobby.players.length;
     $('lobbyStart').disabled = n < 2;
@@ -319,6 +319,7 @@ $('touchLimitCustom').addEventListener('change', () => {
 });
 $('handSize').addEventListener('change', () => session.setHandSize(Number($('handSize').value)));
 let customItems = false;
+$('itemCustom').max = Object.keys(ITEMS).length;   // 아이템 종류가 늘면 같이 늘어난다
 $('itemCount').addEventListener('change', () => {
   customItems = $('itemCount').value === 'custom';
   if (customItems) { $('itemCustom').classList.remove('hidden'); $('itemCustom').focus(); return; }
@@ -387,7 +388,7 @@ function dispatch(a) {
 let helpChecked = false;
 function onView(v, cpuView = false) {
   view = v;
-  viewDeadline = v.remaining != null ? Date.now() + v.remaining : (v.deadline || null);
+  viewDeadline = v.remaining != null ? Date.now() + v.remaining : null;
   if (!cpuView && v.phase === 'playing') { const k = layoutKey(); if (layoutLoadedFor !== k) { layoutLoadedFor = k; loadLayout(); } }
   renderDraft(null);
   renderLadderPick(v);
@@ -546,7 +547,6 @@ function openReveal(kind, who, first) {
     timers.push(setTimeout(close, 1300));
   }, 900 + who.length * gap + 200));
 }
-/** 이름들을 돌아가며 밝히다가 first에서 멈춘다. 끝나면(또는 누르면) done */
 const WHEEL_COLORS = ['#d33', '#2466d6', '#e68a1a', '#2f8f3a'];
 /** 누가 먼저 할지: 이름을 되풀이해 8칸 남짓 돌림판(같은 사람은 같은 색)을 돌려 first에서 멈춘다 */
 function showRoulette(names, first, done = () => {}) {
@@ -737,7 +737,6 @@ function tileEl(t, opts = {}) {
   if (opts.lastPlaced) el.classList.add('last-placed');
   if (suggestIds.has(t.id)) el.classList.add('suggest');
   if (opts.justMoved) el.classList.add('just-moved');
-  if (opts.hidden) el.classList.add('cpu-hidden');
   if (opts.bad) el.classList.add('bad');
   el.dataset.id = t.id;
   if (opts.draggable) attachDrag(el, t.id);
@@ -986,7 +985,7 @@ function render(cpuView = false) {
   const lt = v.lastTurn;
   if (lt && lt.seat !== v.seat) {
     if (lt.placed.length) {
-      const names = lt.placed.map(tileName).join(', ');
+      const names = lt.placed.map(tileLabel).join(', ');
       banner.innerHTML = `<b>${esc(lt.name)}</b>이(가) 방금 냄: <span class="lt-tiles">${esc(names)}</span> (${lt.placed.length}장)${lt.meldValue != null ? ` · 처음 30점 내기 ${Number(lt.meldValue) || 0}점` : ''}${lt.rearranged ? ' · 바닥 묶음도 다시 짬' : ''}`;
     } else banner.innerHTML = `<b>${esc(lt.name)}</b>이(가) ${lt.stopped ? '강제 종료로 차례를 넘김' : lt.rewound ? '⏪ 되돌리기에 걸려 마지막 수가 취소됨' : lt.drew ? '못 내서 한 장 뽑음' : '넘김'}`;
   } else banner.textContent = '다른 사람이 낸 수가 여기 보여요';   // 줄이 생겼다 없어지면 바닥·버튼 위치가 흔들려서 늘 켜 둔다
@@ -999,7 +998,7 @@ function render(cpuView = false) {
     const el = document.createElement('div');
     el.className = 'set' + (a.ok ? '' : ' invalid');
     el.dataset.idx = idx;
-    const setKey = set.map(t => t.id).sort().join(',');
+    const setKey = tableSetKey(set);
     if (!v.snapshotSetKeys.includes(setKey)) el.classList.add('changed');
     if (v.lastTurn && v.lastTurn.seat !== v.seat && (v.lastTurn.changedSets || []).includes(setKey)) el.classList.add('rearranged');
     const fresh = Date.now() - lastMovedAt < 1500;
@@ -1031,7 +1030,7 @@ function render(cpuView = false) {
   rack.classList.toggle('free', free);
   const frozen = new Set(myTurn ? v.frozen || [] : []);
   const mkTile = t => {
-    const el = tileEl(t, { hidden: cpuView, draggable: !cpuView });   // 남의 차례에도 내 타일 정리 가능
+    const el = tileEl(t, { draggable: !cpuView });   // 남의 차례에도 내 타일 정리 가능
     if (frozen.has(t.id)) el.classList.add('frozen');
     // dblclick은 첫 클릭의 render()로 타일이 새로 그려지면 안 와서, 같은 타일 연속 클릭으로 판단
     if (!cpuView) el.addEventListener('click', () => {
@@ -1088,7 +1087,7 @@ function render(cpuView = false) {
   renderItems(v, myTurn && !cpuView);
   $('table').classList.toggle('locked', !!v.locked);
 
-  renderSelectionBar(myTurn);
+  renderSelectionBar();
   const hint = $('hint');
   const freshNote = Date.now() - lastMovedAt < 1500 && lastMoved.size ? describeMove(v) : '';
   if (freshNote) { hint.textContent = freshNote; hint.className = 'hint good'; }
@@ -1150,12 +1149,12 @@ function startCountdown(deadline) {
   tick(); countdownTimer = setInterval(tick, 250);
 }
 
-function renderSelectionBar(myTurn) {
+function renderSelectionBar() {
   const bar = $('selbar');
   if (selected.size === 0) { bar.classList.add('hidden'); return; }
   const byId = new Map([...view.table.flat(), ...view.rack].map(t => [t.id, t]));
   const ids = [...selected];
-  const names = ids.slice(0, 3).map(id => tileName(byId.get(id))).join(', ') + (ids.length > 3 ? ` 외 ${ids.length - 3}장` : '');
+  const names = ids.slice(0, 3).map(id => tileLabel(byId.get(id))).join(', ') + (ids.length > 3 ? ` 외 ${ids.length - 3}장` : '');
   const onTable = new Set(view.table.flat().map(t => t.id));
   const fromTable = ids.some(id => onTable.has(id));
   bar.innerHTML = `<span class="sel-label">${esc(names)} 선택됨 — 끌어서 옮기세요. 더 누르면 같이 옮겨요.</span>
@@ -1165,17 +1164,15 @@ function renderSelectionBar(myTurn) {
   if (fromTable) bar.querySelector('[data-act="split"]').addEventListener('click', () => { const move = [...selected]; selected.clear(); dispatch({ type: 'move', ids: move, to: { kind: 'new' } }); });
   bar.querySelector('[data-act="cancel"]').addEventListener('click', () => { selected.clear(); render(); });
 }
-const COLOR_KO = { red: '빨강', blue: '파랑', black: '검정', orange: '주황' };
-function tileName(t) { return t.joker ? '조커' : `${COLOR_KO[t.color]} ${t.num}`; }
 function describeMove(v) {
   const idx = v.table.findIndex(set => set.some(t => lastMoved.has(t.id)));
   if (idx < 0) return '';
   const set = v.table[idx];
-  const moved = set.filter(t => lastMoved.has(t.id)).map(tileName).join(', ');
+  const moved = set.filter(t => lastMoved.has(t.id)).map(tileLabel).join(', ');
   const rest = set.filter(t => !lastMoved.has(t.id));
   if (rest.length === 0) return `${moved} → 따로 두었어요`;
   const a = analyzeSet(set);
-  const label = a.ok ? (a.kind === 'group' ? `${rest[0].joker ? set.find(t=>!t.joker).num : rest[0].num} 묶음` : `${COLOR_KO[(rest.find(t=>!t.joker)||set.find(t=>!t.joker)).color]} 연속 묶음`) : `${rest.slice(0,3).map(tileName).join(', ')} 옆`;
+  const label = a.ok ? (a.kind === 'group' ? `${rest[0].joker ? set.find(t=>!t.joker).num : rest[0].num} 묶음` : `${COLOR_KO[(rest.find(t=>!t.joker)||set.find(t=>!t.joker)).color]} 연속 묶음`) : `${rest.slice(0,3).map(tileLabel).join(', ')} 옆`;
   return `${moved} → ${label}에 붙였어요 (${set.length}장)`;
 }
 function toggle(id) { selected.has(id) ? selected.delete(id) : selected.add(id); }
@@ -1240,7 +1237,7 @@ $('autoPlayBtn').addEventListener('click', () => {
   }
 });
 $('suggestBtn').addEventListener('click', () => {
-  const v = view; const me = v.players[v.seat];
+  const v = view;
   const plan = computePlan();
   const hint = $('hint');
   if (plan.action === 'draw') {
@@ -1249,7 +1246,6 @@ $('suggestBtn').addEventListener('click', () => {
     hint.className = 'hint'; return;
   }
   const rackIds = new Set(v.rack.map(t => t.id));
-  const beforeKeys = new Set(v.table.map(set => set.map(t => t.id).sort().join(',')));
   const parts = [];
   suggestIds = new Set();
   for (const set of plan.table) {
@@ -1257,9 +1253,9 @@ $('suggestBtn').addEventListener('click', () => {
     if (!mine.length) continue;
     mine.forEach(t => suggestIds.add(t.id));
     const rest = set.filter(t => !rackIds.has(t.id));
-    const names = mine.map(tileName).join(', ');
+    const names = mine.map(tileLabel).join(', ');
     if (rest.length === 0) parts.push(`${names} → 새 묶음`);
-    else parts.push(`${names} → ${rest.slice(0, 2).map(tileName).join(', ')} 묶음에`);
+    else parts.push(`${names} → ${rest.slice(0, 2).map(tileLabel).join(', ')} 묶음에`);
   }
   render();
   hint.textContent = '추천: ' + parts.join(' / ') + ' (깜빡이는 타일을 끌어다 놓으세요)';
@@ -1390,7 +1386,6 @@ function renderOver(v) {
   const multi = round > 1;
   $('scoreTable').innerHTML = `<tr><th>플레이어</th><th>남은 타일</th><th>이번 판</th>${multi ? '<th>누적</th><th>승</th>' : ''}</tr>` +
     v.players.map((p, i) => `<tr class="${i === v.winner ? 'winner' : ''}"><td>${esc(p.name)}</td><td>${Number(p.count) || 0}장</td><td>${sign(p.score)}</td>${multi ? `<td class="total">${sign(p.total || 0)}</td><td>${Number(p.wins) || 0}</td>` : ''}</tr>`).join('');
-  $('rematchWait').textContent = '방장이 다음 판을 시작하길 기다리는 중…';
   const canRematch = mode !== 'client';
   $('rematchBtn').classList.toggle('hidden', !canRematch);
   $('rematchWait').classList.toggle('hidden', canRematch);

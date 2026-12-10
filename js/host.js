@@ -117,7 +117,7 @@ export class GameHost {
   setEvents(n) { if (this.game) return; this.events = validGap(n); this.broadcastLobby(); }
   setHandSize(n) { if (this.game) return; this.handSize = HAND_SIZES.includes(n) ? n : 14; this.broadcastLobby(); }
   lobbyState() {
-    return { t: 'lobby', players: this.seats.map(s => ({ name: s.name, type: s.type, connected: s.connected, level: s.level, wins: s.wins || 0, touch: !!s.touch, ready: !!s.ready })), turnLimit: this.turnLimit, touchLimit: this.touchLimit, handSize: this.handSize, items: this.items, events: this.events,
+    return { t: 'lobby', players: this.seats.map(s => ({ name: s.name, type: s.type, connected: s.connected, wins: s.wins || 0, touch: !!s.touch, ready: !!s.ready })), turnLimit: this.turnLimit, touchLimit: this.touchLimit, handSize: this.handSize, items: this.items, events: this.events,
       draft: this.draft ? { remaining: Math.max(0, this.draft.until - Date.now()), count: this.items, keys: this.draftKeys() } : null };
   }
   broadcastLobby() { const l = this.lobbyState(); this.seats.forEach((s, i) => s.type === 'human' && this.send(i, l)); this.persist(); }
@@ -170,7 +170,7 @@ export class GameHost {
     const g = this.game;
     if (!a || typeof a !== 'object') return { ok: false, error: '잘못된 요청' };
     if (a.type === 'react') return this.react(seat, a.emoji);
-    if (a.type === 'chat') return this.chat(seat, (this.seats[seat] || {}).name, a.text, seat);
+    if (a.type === 'chat') return this.chat(seat, a.text);
     if (a.type === 'pick') return this.pick(seat, a.items, a.ready);
     if (!g || g.phase !== 'playing') return { ok: false, error: '게임이 진행 중이 아닙니다.' };
     if (g.ladderPick) {
@@ -232,14 +232,15 @@ export class GameHost {
     return { ok: true };
   }
 
-  /** 채팅: 로비·게임·결과 화면 어디서나. key마다 0.5초에 한 번 */
-  chat(seat, name, text, key) {
+  /** 채팅: 로비·게임·결과 화면 어디서나. 자리마다 0.5초에 한 번 */
+  chat(seat, text) {
+    const name = (this.seats[seat] || {}).name;
     text = String(text == null ? '' : text).replace(/\s+/g, ' ').trim().slice(0, CHAT_MAX);
     if (!name || !text) return { ok: false, error: '보낼 내용이 없어요.' };
     const now = Date.now();
-    if (now - (this._chatAt[key] || 0) < 500) return { ok: false, error: '너무 빨리 보내고 있어요.' };
-    this._chatAt[key] = now;
-    this.chatLog.push({ id: ++this.chatSeq, seat, name, text, at: now });
+    if (now - (this._chatAt[seat] || 0) < 500) return { ok: false, error: '너무 빨리 보내고 있어요.' };
+    this._chatAt[seat] = now;
+    this.chatLog.push({ id: ++this.chatSeq, name, text });
     if (this.chatLog.length > 50) this.chatLog.shift();
     this.broadcastChat();
     return { ok: true };
