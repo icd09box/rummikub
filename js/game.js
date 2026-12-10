@@ -214,6 +214,7 @@ export function endTurn(g) {
   if (!p.hasMelded) { p.hasMelded = true; g.log.push(`${p.name} ${g.meldFree ? '🚀 첫 내기 면제로 처음 내기' : '처음 30점 내기 성공'} (${r.meldValue}점): ${names}`); }
   else g.log.push(`${p.name} 냄: ${names}`);
   if (p.rack.length === 0) return finish(g, p);
+  g.players.forEach(x => { delete x._passedEmpty; });   // 누가 내면 '다 같이 넘김'을 처음부터 다시 센다
   advance(g);
   return { ok: true };
 }

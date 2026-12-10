@@ -98,7 +98,9 @@ export class HostSession {
     conn.on('data', msg => {
       if (!msg || typeof msg !== 'object') return;
       if (msg.t === 'join') {
-        token = String(msg.token || '') || makeToken();
+        if (token) return;   // 연결 하나에 자리 하나(다시 들어올 땐 새 연결을 연다)
+        token = String(msg.token || '').slice(0, 64);
+        if (!token || token === 'host') token = makeToken();   // 'host'는 방장 자리 토큰
         if (msg.v && msg.v !== APP_VERSION) conn.send({ t: 'version', host: APP_VERSION, mine: msg.v });
         const old = this.conns.get(token);
         if (old && old !== conn) { try { old.close(); } catch {} }
@@ -120,7 +122,8 @@ export class HostSession {
         this.touch();
         const seat = this.seatOf(token);
         if (seat < 0) return;
-        const r = this.host.applyAction(seat, msg.action);
+        let r;
+        try { r = this.host.applyAction(seat, msg.action); } catch { r = { ok: false, error: '잘못된 요청' }; }
         if (!r.ok) conn.send({ t: 'error', msg: r.error });
       } else if (msg.t === 'ping' && token) {
         conn.send({ t: 'pong' });

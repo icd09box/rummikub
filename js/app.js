@@ -214,7 +214,7 @@ function renderLobby(lobby) {
   const isHost = mode === 'host';
   $('lobbyPlayers').innerHTML = lobby.players.map((p, i) => `
     <div class="p">
-      <span>${i + 1}. ${esc(p.name)}${p.type === 'cpu' ? ' <small>컴퓨터</small>' : isHost ? ` <button class="mini dev" data-dev="${i}" title="PC·폰 바꾸기">${p.touch ? '📱' : '💻'}</button>` : ` <small>${p.touch ? '📱' : '💻'}</small>`}${p.wins ? ` <span class="wins">🏆${p.wins}</span>` : ''}${p.connected ? '' : ' <small>(끊김)</small>'}</span>
+      <span>${i + 1}. ${esc(p.name)}${p.type === 'cpu' ? ' <small>컴퓨터</small>' : isHost ? ` <button class="mini dev" data-dev="${i}" title="PC·폰 바꾸기">${p.touch ? '📱' : '💻'}</button>` : ` <small>${p.touch ? '📱' : '💻'}</small>`}${p.wins ? ` <span class="wins">🏆${Number(p.wins) || 0}</span>` : ''}${p.connected ? '' : ' <small>(끊김)</small>'}</span>
       ${isHost && i > 0 ? `<button class="mini" data-remove="${i}">내보내기</button>` : ''}
     </div>`).join('');
   $('lobbyPlayers').querySelectorAll('[data-remove]').forEach(b => b.addEventListener('click', () => session.removeSeat(Number(b.dataset.remove))));
@@ -275,7 +275,7 @@ function renderDraft(d, players) {
     draftTick = setInterval(() => { const el = box.querySelector('.draft-left'); if (el) el.textContent = Math.max(0, Math.ceil((draftUntil - Date.now()) / 1000)); }, 250);
   }
   draftUntil = Date.now() + d.remaining;
-  box._count = d.count; box._keys = d.keys; box._players = players;
+  box._count = Number(d.count) || 0; box._keys = d.keys; box._players = players;
   paintDraft(box);
 }
 function paintDraft(box) {
@@ -450,7 +450,7 @@ function showToast(head, body) {
 }
 function showPeek(pk) {
   const box = document.createElement('div'); box.className = 'modal peek';
-  box.innerHTML = `<div class="modal-box"><h3>👀 ${esc(pk.name)}의 타일 (${pk.tiles.length}장)</h3><div class="pick-tiles">${sortRack(pk.tiles).map(t => `<span class="tile ${t.joker ? 'joker' : t.color}">${t.joker ? '☺' : t.num}</span>`).join('')}</div><p class="muted small"><span class="left">5</span>초 뒤 닫혀요 (누르면 바로 닫힘)</p></div>`;
+  box.innerHTML = `<div class="modal-box"><h3>👀 ${esc(pk.name)}의 타일 (${pk.tiles.length}장)</h3><div class="pick-tiles">${sortRack(pk.tiles).map(t => `<span class="tile ${t.joker ? 'joker' : esc(t.color)}">${t.joker ? '☺' : esc(t.num)}</span>`).join('')}</div><p class="muted small"><span class="left">5</span>초 뒤 닫혀요 (누르면 바로 닫힘)</p></div>`;
   document.body.appendChild(box);
   let n = 5;
   const iv = setInterval(() => { n--; const l = box.querySelector('.left'); if (l) l.textContent = n; if (n <= 0) close(); }, 1000);
@@ -720,7 +720,7 @@ function climbLadder({ title, ladder, labels, who, result, hold = 1300, done = (
 /** 이벤트 돌림판 '엿보기' 결과: 상대들 손 타일을 잠깐 */
 function showReveal(groups) {
   const box = document.createElement('div'); box.className = 'modal peek';
-  box.innerHTML = `<div class="modal-box"><h3>👀 상대 타일</h3>${groups.map(gr => `<p><b>${esc(gr.name)}</b> (${gr.tiles.length}장)</p><div class="pick-tiles">${sortRack(gr.tiles).map(t => `<span class="tile ${t.joker ? 'joker' : t.color}">${t.joker ? '☺' : t.num}</span>`).join('')}</div>`).join('')}<p class="muted small"><span class="left">6</span>초 뒤 닫혀요 (누르면 바로 닫힘)</p></div>`;
+  box.innerHTML = `<div class="modal-box"><h3>👀 상대 타일</h3>${groups.map(gr => `<p><b>${esc(gr.name)}</b> (${gr.tiles.length}장)</p><div class="pick-tiles">${sortRack(gr.tiles).map(t => `<span class="tile ${t.joker ? 'joker' : esc(t.color)}">${t.joker ? '☺' : esc(t.num)}</span>`).join('')}</div>`).join('')}<p class="muted small"><span class="left">6</span>초 뒤 닫혀요 (누르면 바로 닫힘)</p></div>`;
   document.body.appendChild(box);
   let n = 6;
   const iv = setInterval(() => { n--; const l = box.querySelector('.left'); if (l) l.textContent = n; if (n <= 0) close(); }, 1000);
@@ -987,7 +987,7 @@ function render(cpuView = false) {
   if (lt && lt.seat !== v.seat) {
     if (lt.placed.length) {
       const names = lt.placed.map(tileName).join(', ');
-      banner.innerHTML = `<b>${esc(lt.name)}</b>이(가) 방금 냄: <span class="lt-tiles">${esc(names)}</span> (${lt.placed.length}장)${lt.meldValue != null ? ` · 처음 30점 내기 ${lt.meldValue}점` : ''}${lt.rearranged ? ' · 바닥 묶음도 다시 짬' : ''}`;
+      banner.innerHTML = `<b>${esc(lt.name)}</b>이(가) 방금 냄: <span class="lt-tiles">${esc(names)}</span> (${lt.placed.length}장)${lt.meldValue != null ? ` · 처음 30점 내기 ${Number(lt.meldValue) || 0}점` : ''}${lt.rearranged ? ' · 바닥 묶음도 다시 짬' : ''}`;
     } else banner.innerHTML = `<b>${esc(lt.name)}</b>이(가) ${lt.stopped ? '강제 종료로 차례를 넘김' : lt.rewound ? '⏪ 되돌리기에 걸려 마지막 수가 취소됨' : lt.drew ? '못 내서 한 장 뽑음' : '넘김'}`;
   } else banner.textContent = '다른 사람이 낸 수가 여기 보여요';   // 줄이 생겼다 없어지면 바닥·버튼 위치가 흔들려서 늘 켜 둔다
   banner.classList.toggle('empty', !(lt && lt.seat !== v.seat));
@@ -1064,8 +1064,8 @@ function render(cpuView = false) {
 
   $('players').innerHTML = v.players.map((x, i) => `
     <div class="p ${i === v.turn ? 'active' : ''} ${x.count === 1 && v.phase === 'playing' ? 'last-one' : ''}">
-      <span>${esc(x.name)}${x.type === 'cpu' && !/컴퓨터/.test(x.name) ? ' <small>컴퓨터</small>' : ''}${i === v.seat ? ' <small>(나)</small>' : ''}${x.wins ? ` <span class="wins">🏆${x.wins}</span>` : ''}${x.connected ? '' : ' <small>끊김</small>'}</span>
-      <span class="meta">${x.count}장${x.hasMelded ? '' : ' · 30점 전'}${v.itemsOn ? ` · 🎒${x.itemCount || 0}` : ''}</span>
+      <span>${esc(x.name)}${x.type === 'cpu' && !/컴퓨터/.test(x.name) ? ' <small>컴퓨터</small>' : ''}${i === v.seat ? ' <small>(나)</small>' : ''}${x.wins ? ` <span class="wins">🏆${Number(x.wins) || 0}</span>` : ''}${x.connected ? '' : ' <small>끊김</small>'}</span>
+      <span class="meta">${Number(x.count) || 0}장${x.hasMelded ? '' : ' · 30점 전'}${v.itemsOn ? ` · 🎒${Number(x.itemCount) || 0}` : ''}</span>
     </div>`).join('');
   $('poolCount').textContent = v.pool;
   const ei = $('eventInfo');
@@ -1342,7 +1342,7 @@ document.addEventListener('pointerdown', e => { if (chatOpen() && !isWide() && !
 
 function showReaction(r) {
   const el = document.createElement('div'); el.className = 'reaction';
-  el.innerHTML = `<b>${esc(r.name)}</b><span class="e">${r.emoji}</span>`;
+  el.innerHTML = `<b>${esc(r.name)}</b><span class="e">${esc(r.emoji)}</span>`;
   $('reactions').appendChild(el);
   setTimeout(() => el.remove(), 2700);
   if (r.seat !== view.seat) { try { navigator.vibrate && navigator.vibrate(40); } catch {} }
@@ -1378,7 +1378,7 @@ function renderOver(v) {
   clearInterval(countdownTimer); countdownAt = null;
   $('timer').textContent = ''; $('timer').classList.remove('urgent');   // 결과 화면엔 남은 시간이 의미 없음
   wasMyTurn = false; document.title = '루미큐브';
-  const tileHtml = t => `<span class="tile ${t.joker ? 'joker' : t.color}">${t.joker ? '☺' : t.num}</span>`;
+  const tileHtml = t => `<span class="tile ${t.joker ? 'joker' : esc(t.color)}">${t.joker ? '☺' : esc(t.num)}</span>`;
   $('finalTable').innerHTML = v.table.length
     ? v.table.map(s => { const a = analyzeSet(s); return `<div class="final-set">${(a.ok ? a.ordered : s).map(tileHtml).join('')}</div>`; }).join('')
     : '<p class="muted small">바닥에 낸 묶음이 없어요.</p>';
@@ -1386,10 +1386,10 @@ function renderOver(v) {
   const round = v.round || 1;
   $('roundInfo').textContent = `${round}판째 결과`;
   $('winnerText').textContent = `${w.name} 승리!`;
-  const sign = n => (n > 0 ? '+' : '') + n;
+  const sign = n => (n > 0 ? '+' : '') + (Number(n) || 0);
   const multi = round > 1;
   $('scoreTable').innerHTML = `<tr><th>플레이어</th><th>남은 타일</th><th>이번 판</th>${multi ? '<th>누적</th><th>승</th>' : ''}</tr>` +
-    v.players.map((p, i) => `<tr class="${i === v.winner ? 'winner' : ''}"><td>${esc(p.name)}</td><td>${p.count}장</td><td>${sign(p.score)}</td>${multi ? `<td class="total">${sign(p.total || 0)}</td><td>${p.wins || 0}</td>` : ''}</tr>`).join('');
+    v.players.map((p, i) => `<tr class="${i === v.winner ? 'winner' : ''}"><td>${esc(p.name)}</td><td>${Number(p.count) || 0}장</td><td>${sign(p.score)}</td>${multi ? `<td class="total">${sign(p.total || 0)}</td><td>${Number(p.wins) || 0}</td>` : ''}</tr>`).join('');
   $('rematchWait').textContent = '방장이 다음 판을 시작하길 기다리는 중…';
   const canRematch = mode !== 'client';
   $('rematchBtn').classList.toggle('hidden', !canRematch);

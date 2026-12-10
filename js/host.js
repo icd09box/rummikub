@@ -168,9 +168,10 @@ export class GameHost {
   /** @returns {{ok:boolean, error?:string}} */
   applyAction(seat, a) {
     const g = this.game;
-    if (a && a.type === 'react') return this.react(seat, a.emoji);
-    if (a && a.type === 'chat') return this.chat(seat, (this.seats[seat] || {}).name, a.text, seat);
-    if (a && a.type === 'pick') return this.pick(seat, a.items, a.ready);
+    if (!a || typeof a !== 'object') return { ok: false, error: '잘못된 요청' };
+    if (a.type === 'react') return this.react(seat, a.emoji);
+    if (a.type === 'chat') return this.chat(seat, (this.seats[seat] || {}).name, a.text, seat);
+    if (a.type === 'pick') return this.pick(seat, a.items, a.ready);
     if (!g || g.phase !== 'playing') return { ok: false, error: '게임이 진행 중이 아닙니다.' };
     if (g.ladderPick) {
       if (a.type !== 'ladder') return { ok: false, error: '🪜 사다리 출발 칸을 고르는 중이에요.' };
@@ -185,12 +186,12 @@ export class GameHost {
     let turnEnded = false;
     switch (a.type) {
       case 'move': {
-        if (!Array.isArray(a.ids) || !a.to) return { ok: false, error: '잘못된 요청' };
+        if (!Array.isArray(a.ids) || !a.to || !['rack', 'set', 'new'].includes(a.to.kind)) return { ok: false, error: '잘못된 요청' };
         if (a.to.kind === 'rack') {
           const snap = new Set(g.snapshot.rack.map(t => t.id));
           if (!a.ids.every(id => snap.has(id))) return { ok: false, error: '이번 차례에 내가 낸 타일만 다시 가져올 수 있어요.' };
         }
-        if (a.to.kind === 'set' && !(a.to.index >= 0 && a.to.index < g.table.length)) return { ok: false, error: '잘못된 세트' };
+        if (a.to.kind === 'set' && !(Number.isInteger(a.to.index) && a.to.index >= 0 && a.to.index < g.table.length)) return { ok: false, error: '잘못된 세트' };
         if (a.to.kind !== 'rack' && (g.frozen || []).some(id => a.ids.includes(id))) return { ok: false, error: '🧊 언 타일은 이번 차례에 못 내요.' };
         moveTiles(g, a.ids, a.to, { splitGaps: !!a.splitGaps }); break;
       }
@@ -206,7 +207,8 @@ export class GameHost {
 
   /** 아이템: 내 차례 아이템과, 남의 차례에 끼어드는 아이템(차례 시작 직후엔 못 씀) */
   item(seat, a) {
-    const g = this.game, it = ITEMS[a.item];
+    const g = this.game, it = Object.hasOwn(ITEMS, a.item) ? ITEMS[a.item] : null;
+    if (a.target != null && !(Number.isInteger(a.target) && a.target >= 0 && a.target < g.players.length)) return { ok: false, error: '누구에게 쓸지 골라 주세요.' };
     if (it && it.when === 'theirs' && g.turn !== seat) {
       const wait = this.turnStartedAt + INTERRUPT_GRACE_MS - Date.now();
       if (wait > 0) return { ok: false, error: `상대 차례가 시작되고 조금 뒤에 쓸 수 있어요 (${Math.ceil(wait / 1000)}초 남음).` };

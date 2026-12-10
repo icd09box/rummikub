@@ -527,3 +527,30 @@ test('새 아이템: 떠넘기기·짐 얹기·잠재우기·바닥 잠그기·�
   assert.ok(useItem(e, 0, 'extend', { timed: true }).extend);
   assert.deepEqual(e.players[1].items, ['shield']);   // 나한테 쓰는 아이템은 상대 방패와 상관없음
 });
+
+test('더미가 비면 누가 낸 뒤로 모두가 한 바퀴 넘겨야 끝난다(낸 다음 사람이 아직 못 했으면 계속)', () => {
+  const g = createGame([{ name: 'A' }, { name: 'B' }, { name: 'C' }, { name: 'D' }], seeded);
+  g.pool = [];
+  const mk = (c, n, id) => ({ id, color: c, num: n, joker: false });
+  const play = id0 => {   // 지금 차례인 사람이 10 세 장(30점)을 낸다
+    const p = current(g);
+    const set = [mk('red', 10, id0), mk('blue', 10, id0 + 1), mk('black', 10, id0 + 2)];
+    p.rack.push(...set); g.snapshot.rack = p.rack.slice();
+    moveTiles(g, set.map(t => t.id), { kind: 'new' });
+    assert.ok(endTurn(g).ok);
+  };
+  drawTile(g);      // A 넘김
+  play(900);        // B 냄
+  drawTile(g);      // C 넘김
+  drawTile(g);      // D 넘김
+  play(910);        // A 냄 → 여기서부터 다시 센다
+  drawTile(g);      // B 넘김
+  drawTile(g);      // C 넘김
+  assert.equal(g.phase, 'playing', 'D는 A가 낸 뒤 아직 차례를 못 받았다');
+  assert.equal(current(g).name, 'D');
+  drawTile(g);      // D 넘김
+  drawTile(g);      // A 넘김 → A가 낸 뒤 B·C·D·A 모두 넘김
+  assert.equal(g.phase, 'playing');
+  drawTile(g);      // B가 또 넘기면(이미 넘긴 사람이 한 바퀴 돌아옴) 끝 — 원래 규칙 그대로
+  assert.equal(g.phase, 'over');
+});

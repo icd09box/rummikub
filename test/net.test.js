@@ -31,8 +31,18 @@ globalThis.document = { visibilityState: 'visible', addEventListener() {}, remov
 const tick = (n = 20) => new Promise(r => { let i = 0; const f = () => (++i >= n ? r() : queueMicrotask(f)); f(); });
 
 const { HostSession, ClientSession } = await import('../js/net.js');
-// 순서 정하기가 사다리로 나오면 고르는 동안 행동이 막혀서 바로 넘긴다
-const startNow = host => { host.start(); if (host.host.game.ladderPick) host.host.endLadder(); };
+const { ladderWalk } = await import('../js/game.js');
+// 순서 정하기가 사다리로 나오면 고르는 동안 행동이 막혀서 바로 넘긴다.
+// 사다리는 1번을 받는 사람이 먼저 하므로, 방장에게 1번 칸을 골라 줘서 늘 방장(자리 0)부터 시작하게 한다(안 그러면 약 5번에 1번 테스트가 깨지고 멈춤)
+const startNow = host => {
+  host.start();
+  const L = host.host.game.ladderPick;
+  if (!L) return;
+  const prizeAt = c => L.prizes[ladderWalk(L, c).at(-1)];
+  const cols = [...Array(L.cols).keys()].sort((a, b) => prizeAt(a) - prizeAt(b));
+  L.picks = L.picks.map((_, i) => cols[i]);
+  host.host.endLadder();
+};
 
 function mkClient(code, name, token) {
   const c = { views: [], lobbies: [], errors: [], seat: -1 };
@@ -207,4 +217,55 @@ test('채팅이 방장↔참가자 사이에 오가고, 늦게 들어온 사람�
   await tick(40);
   assert.deepEqual(cChats.at(-1).map(i => i.name), ['방장', 'B']);
   b.s.destroy(); c.s.destroy(); host.destroy();
+});
+
+// 날것의 연결: 정해진 앱 대신 아무 메시지나 보내는 참가자
+function rawConn(code) {
+  const p = new FakePeer(); const got = [];
+  const conn = p.connect('rummikub-ko-' + code);
+  conn.on('data', m => got.push(m));
+  return { conn, got, send: m => conn.send(m) };
+}
+
+test('보안: 토큰 host로 들어와도 방장 자리를 못 가져가고, 한 연결로 자리 여러 개를 못 잡는다', async () => {
+  const host = new HostSession({ name: '방장', onLobby() {}, onState() {}, onError() {} });
+  await tick();
+  const x = rawConn(host.code); await tick();
+  x.send({ t: 'join', name: '침입', token: 'host' }); await tick(40);
+  const joined = x.got.find(m => m.t === 'joined');
+  assert.equal(joined.seat, 1);
+  assert.notEqual(joined.token, 'host');
+  assert.equal(host.host.seats[0].token, 'host');
+  x.send({ t: 'join', name: '둘째', token: 'other' }); await tick(40);
+  x.send({ t: 'join', name: '셋째', token: 'third' }); await tick(40);
+  assert.equal(host.host.seats.length, 2, '연결 하나에 자리 하나');
+  host.destroy();
+});
+
+test('보안: 남의 손패가 화면 데이터(newIds·frozen)로 새지 않고, 망가진 행동은 방장을 멈추지 않는다', async () => {
+  const host = new HostSession({ name: '방장', onLobby() {}, onState() {}, onError() {} });
+  await tick();
+  const b = mkClient(host.code, 'B', 'tb');
+  await tick(60);
+  host.setTurnLimit(0); startNow(host); await tick(60);
+  const g = host.host.game;
+  assert.equal(g.turn, 0);
+  const hostRack = new Set(g.players[0].rack.map(t => t.id));
+  const v = b.views.at(-1);
+  assert.equal(v.newIds.filter(id => hostRack.has(id)).length, 0, '방장 손패 id가 B에게 가면 안 됨');
+  assert.deepEqual(v.frozen, []);
+  // 방장이 한 묶음을 내면 그 타일만 newIds에 들어간다
+  const [t1, t2, t3] = g.players[0].rack;
+  host.dispatch({ type: 'move', ids: [t1.id, t2.id, t3.id], to: { kind: 'new' } }); await tick(40);
+  assert.deepEqual([...b.views.at(-1).newIds].sort(), [t1.id, t2.id, t3.id].sort());
+  host.dispatch({ type: 'reset' }); host.dispatch({ type: 'draw' }); await tick(40);
+  assert.equal(g.turn, 1);
+  const before = g.players[1].rack.length + g.table.flat().length + g.pool.length;
+  for (const action of [undefined, null, 'x', {}, { type: 'move', ids: [g.players[1].rack[0].id], to: { kind: 'weird' } }, { type: 'move', ids: [g.players[1].rack[0].id], to: { kind: 'set', index: 0.5 } }])
+    b.s.conn.send({ t: 'action', action });
+  await tick(60);
+  assert.equal(g.players[1].rack.length + g.table.flat().length + g.pool.length, before, '타일 수가 그대로여야 함');
+  b.s.dispatch({ type: 'draw' }); await tick(40);
+  assert.equal(g.turn, 0, '그 뒤에도 정상 행동은 먹는다');
+  b.s.destroy(); host.destroy();
 });
