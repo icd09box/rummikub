@@ -206,6 +206,11 @@ button.primary { background: var(--accent); color: var(--accent-text); border-co
 /* 추천 타일 */
 @keyframes suggestBlink { 0%, 100% { box-shadow: 0 0 0 3px var(--accent), 0 0 14px rgba(143,219,36,.9); transform: translateY(-4px); } 50% { box-shadow: 0 0 0 1px var(--accent); transform: translateY(0); } }
 .tile.suggest { animation: suggestBlink .9s ease-in-out infinite; }
+.tile.drawn { box-shadow: 0 0 0 3px #ffd54a, 0 0 14px rgba(255,213,74,.9); animation: tilePop .45s ease-out; z-index: 2; }
+.leave-ask { max-width: 340px; text-align: center; }
+.leave-ask h3 { margin: 0 0 10px; }
+.leave-ask .leave-btns { display: flex; gap: 10px; margin-top: 16px; }
+.leave-ask .leave-btns button { flex: 1; margin: 0; }
 
 /* 연결 상태 */
 .net { font-size: 12px; margin-right: 8px; }

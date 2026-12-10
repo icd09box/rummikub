@@ -236,7 +236,7 @@ export function drawTile(g) {
   const p = current(g);
   resetTurn(g);
   g.lastTurn = { seat: p.id, name: p.name, placed: [], drew: g.pool.length > 0, turnNo: ++g.turnNo };
-  if (g.pool.length) { p.rack.push(g.pool.shift()); g.log.push(`${p.name} 1장 뽑음`); }
+  if (g.pool.length) { const t = g.pool.shift(); p.rack.push(t); g.lastTurn.tile = t; g.log.push(`${p.name} 1장 뽑음`); }   // 무슨 타일인지는 뽑은 사람 화면에만(view)
   else g.log.push(`${p.name} 넘김 (남은 타일 없음)`);
   if (p.traps && p.traps.length) springTraps(g, p);
   if (g.pool.length === 0 && g.players.every(x => x._passedEmpty)) return finishByPenalty(g);
@@ -406,12 +406,12 @@ function rackOut(g, pl, tile) { pl.rack = pl.rack.filter(t => t.id !== tile.id);
 function rackIn(g, pl, tile) { pl.rack.push(tile); if (pl === current(g)) g.snapshot.rack.push(tile); }
 
 /** 막는 아이템: 반사가 있으면 반사(쓴 사람이 1장 먹음), 없으면 방패를 하나 쓴다. 막았으면 알림 문구, 못 막았으면 null */
-function defend(g, from, to, it) {
+function defend(g, from, to, it, notes) {
   const k = ['mirror', 'shield'].find(x => to.items.includes(x));
   if (!k) return null;
   to.items.splice(to.items.indexOf(k), 1);
   let text = `${to.name}: ${ITEMS[k].icon} ${ITEMS[k].name}로 ${from.name}의 ${it.icon} ${it.name}을(를) 막았어요`;
-  if (k === 'mirror' && g.pool.length) { rackIn(g, from, g.pool.shift()); text += ` (${from.name} 1장 먹음)`; }
+  if (k === 'mirror' && g.pool.length) { const t = g.pool.shift(); rackIn(g, from, t); text += ` (${from.name} 1장 먹음)`; notes[from.id] = `${tileLabel(t)}을(를) 먹었어요.`; }
   return text;
 }
 
@@ -419,7 +419,7 @@ function defend(g, from, to, it) {
 function springTraps(g, p) {
   const texts = [], notes = {}, by = p.traps[p.traps.length - 1];
   for (const s of p.traps) {
-    const blocked = defend(g, g.players[s], p, ITEMS.trap);
+    const blocked = defend(g, g.players[s], p, ITEMS.trap, notes);
     if (blocked) { texts.push(blocked); continue; }
     const got = g.pool.splice(0, 2); p.rack.push(...got);
     texts.push(`🪤 ${p.name} 함정에 걸려 ${got.length}장 더 먹음`);
@@ -455,7 +455,7 @@ function interrupt(g, p, key, params, rng) {
   p.items.splice(idx, 1);
   g.interrupted = true;
   const notes = {};
-  let text = defend(g, p, cur, it), fx = null;
+  let text = defend(g, p, cur, it, notes), fx = null;
   if (!text) {
     fx = key;
     if (key === 'stop') {
@@ -526,7 +526,7 @@ export function useItem(g, seat, key, params = {}, rng = Math.random) {
   if (key === 'freemeld' && p.hasMelded) return { ok: false, error: '이미 처음 내기를 했어요.' };
   const notes = {};
   let text, only = null;   // only: 이 사람에게만 알리고 기록에도 안 남긴다
-  const blocked = self || key === 'trap' ? null : defend(g, p, target, it);   // 함정은 걸릴 때 막는다(깔 때 막으면 들킨다)
+  const blocked = self || key === 'trap' ? null : defend(g, p, target, it, notes);   // 함정은 걸릴 때 막는다(깔 때 막으면 들킨다)
   if (blocked) text = blocked;
   else if (key === 'peek') {
     g.peek = { id: ++g.seq, seat, name: target.name, tiles: target.rack.map(t => ({ ...t })) };
@@ -573,8 +573,9 @@ export function useItem(g, seat, key, params = {}, rng = Math.random) {
     const jk = target.rack.find(t => t.joker);
     if (jk) { rackOut(g, target, jk); rackIn(g, p, jk); notes[target.id] = '조커를 뺏겼어요.'; text = `${p.name}: ${it.icon} ${target.name}의 조커를 뺏었어요!`; }
     else {
-      const n = Math.min(2, g.pool.length);
-      for (let i = 0; i < n; i++) rackIn(g, p, g.pool.shift());
+      const got = g.pool.slice(0, 2), n = got.length;
+      g.pool.splice(0, n); got.forEach(t => rackIn(g, p, t));
+      if (n) notes[p.id] = `${got.map(tileLabel).join(', ')}을(를) 먹었어요.`;
       text = `${p.name}: ${it.icon} 조커 뺏기 실패, ${target.name}에게 조커가 없어 ${n}장 먹음`;
     }
   } else if (key === 'change') {

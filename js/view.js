@@ -26,7 +26,7 @@ export function buildView(g, seat, extra = {}) {
       connected: p.connected !== false, score: p.score, total: p.total || 0, wins: p.wins || 0, level: p.level, itemCount: (p.items || []).length,
     })),
     log: g.log.slice(-30),
-    lastTurn: g.lastTurn || null,
+    lastTurn: g.lastTurn && g.lastTurn.tile && g.lastTurn.seat !== seat ? (({ tile, ...rest }) => rest)(g.lastTurn) : g.lastTurn || null,   // 뽑은 타일은 뽑은 사람만
     reaction: g.reaction || null,
     currentName: current(g).name,
     itemsOn: !!g.itemsOn,

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createGame, current, moveTiles, endTurn, drawTile, resetTurn, runCpuTurn, undoMove, useItem, lapsToEvent, wheelPick, ladderWalk, startLadder, pickLadder, finishLadder, LADDER_COLS, ITEMS } from '../js/game.js';
+import { createGame, current, moveTiles, endTurn, drawTile, resetTurn, runCpuTurn, undoMove, useItem, lapsToEvent, wheelPick, ladderWalk, startLadder, pickLadder, finishLadder, LADDER_COLS, tileLabel, ITEMS } from '../js/game.js';
 import { buildView } from '../js/view.js';
 
 const seeded = (s => () => (s = (s * 16807) % 2147483647) / 2147483647)(42);
@@ -255,6 +255,25 @@ test('사다리 순서 정하기(온라인): 아래 번호 1~칸 수 중 가장 
     assert.deepEqual(g.snapshot.rack.map(t => t.id), current(g).rack.map(t => t.id));
   }
   assert.equal(createGame([{ name: 'A' }, { name: 'B' }]).ladderPick, undefined);   // 혼자 하기는 고르기 없음
+});
+
+test('뽑은 타일: 뽑은 사람 화면에만 무슨 타일인지 보이고, 반사·조커 뺏기 실패로 먹은 타일도 알려 준다', () => {
+  const g = createGame([{ name: 'A' }, { name: 'B' }]);
+  const top = g.pool[0];
+  drawTile(g);
+  assert.equal(g.lastTurn.tile, top); assert.ok(g.players[0].rack.includes(top));
+  assert.equal(buildView(g, 0).lastTurn.tile.id, top.id);
+  assert.equal(buildView(g, 1).lastTurn.tile, undefined); assert.ok(buildView(g, 1).lastTurn.drew);
+  const m = createGame([{ name: 'A' }, { name: 'B' }], Math.random, { items: true });
+  m.players[0].items = ['burden']; m.players[1].items = ['mirror'];
+  const mt = m.pool[0];
+  assert.ok(useItem(m, 0, 'burden', { target: 1 }).ok);
+  assert.equal(m.itemEvent.notes[0], `${tileLabel(mt)}을(를) 먹었어요.`);
+  const j = createGame([{ name: 'A' }, { name: 'B' }], Math.random, { items: true });
+  j.players[0].items = ['joker']; j.players[1].rack = j.players[1].rack.filter(t => !t.joker);
+  const jt = j.pool.slice(0, 2);
+  useItem(j, 0, 'joker', { target: 1 });
+  assert.equal(j.itemEvent.notes[0], `${jt.map(tileLabel).join(', ')}을(를) 먹었어요.`);
 });
 
 test('이벤트 칸: 대박·버리기·먹기·쪽박', () => {

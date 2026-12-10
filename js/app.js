@@ -10,6 +10,7 @@ const $ = id => document.getElementById(id);
 const screens = ['setup', 'lobby', 'handoff', 'game', 'over'];
 function show(name) {
   for (const s of screens) $(s).classList.toggle('hidden', s !== name); document.body.classList.toggle('in-game', name === 'game'); document.body.classList.toggle('not-setup', name !== 'setup');
+  if (name === 'game') armBackTrap();
   if (name === 'setup') resetChat();
   const online = session && mode !== 'local';
   $('chatBtn').classList.toggle('hidden', !(online && name !== 'setup' && (name !== 'lobby' || isWide())));   // 폰 대기방은 화면 안에 대화 칸이 있다
@@ -212,6 +213,29 @@ else if (!handoff) {
 function forgetJoin() { try { sessionStorage.removeItem('rummi-last-join'); } catch {} }
 // 게임 중 탭을 닫거나 새로고침하면 확인
 window.addEventListener('beforeunload', e => { if (view && view.phase === 'playing') { e.preventDefault(); e.returnValue = ''; } });
+// 게임 중 뒤로 가기(폰 스와이프 포함)는 바로 나가지 않고 묻는다: 게임 화면에 들어오면 기록을 하나 끼워 두고, 그게 빠지면 다시 끼우고 물음
+let backTrap = false;
+function armBackTrap() { if (backTrap) return; history.pushState({ rummiTrap: true }, ''); backTrap = true; }
+window.addEventListener('popstate', () => {
+  if (!backTrap) return;
+  backTrap = false;
+  if (!(view && view.phase === 'playing')) { history.back(); return; }   // 게임이 끝났으면 원래 뒤로 가기대로
+  armBackTrap();
+  askLeave();
+});
+function askLeave() {
+  if ($('leaveAsk')) return;
+  const note = mode === 'host' ? '나가면 방이 닫혀요.' : mode === 'client' ? '나가면 내 자리가 비어요.' : '지금 판은 사라져요.';
+  const box = document.createElement('div'); box.id = 'leaveAsk'; box.className = 'modal';
+  box.innerHTML = `<div class="modal-box leave-ask"><h3>정말 뒤로 가시겠어요?</h3><p>게임 중이에요. ${note}</p><div class="leave-btns"><button data-a="stay" class="primary">계속하기</button><button data-a="leave" class="ghost-btn">나가기</button></div></div>`;
+  box.addEventListener('click', e => {
+    const a = e.target.closest('[data-a]');
+    if (e.target !== box && !a) return;
+    box.remove();
+    if (a && a.dataset.a === 'leave') goSetup();
+  });
+  document.body.appendChild(box);
+}
 
 // ========== 로비 ==========
 function renderLobby(lobby) {
@@ -374,7 +398,13 @@ function localDispatch(a) {
     case 'move': moveTiles(game, a.ids, a.to, { splitGaps: !!a.splitGaps }); break;
     case 'reset': resetTurn(game); break;
     case 'undo': if (!undoMove(game)) return flash('되돌릴 수가 없어요.'); break;
-    case 'draw': drawTile(game); return localFlow();
+    case 'draw': {
+      drawTile(game);
+      const t = game.lastTurn.tile;
+      localFlow();
+      if (t && game.players.filter(x => x.type === 'human').length === 1) showDrawn(t);
+      return;
+    }
     case 'end': { const r = endTurn(game); if (!r.ok) return flash(r.reason); return localFlow(); }
   }
   onView(buildView(game, game.turn));
@@ -407,12 +437,14 @@ function onView(v, cpuView = false) {
   if (!cpuView) showFunEvents(v, rk);
 }
 // 아이템·이벤트 알림은 판마다 처음 받은 상태를 '이미 본 것'으로 두고(재접속 때 다시 안 뜨게) 그 뒤 새 번호만 띄운다
-let funSeen = { key: null, item: 0, peek: 0, event: 0 };
+let funSeen = { key: null, item: 0, peek: 0, event: 0, drew: 0 };
 function showFunEvents(v, rk) {
+  const lt = v.lastTurn, drewNo = lt && lt.tile && lt.seat === v.seat ? lt.turnNo : 0;
   if (funSeen.key !== rk) {
     const fresh = !v.lastTurn;   // 막 시작한 판이면 놓친 게 없다
-    funSeen = { key: rk, item: fresh ? 0 : (v.itemEvent ? v.itemEvent.id : 0), peek: fresh ? 0 : (v.peek ? v.peek.id : 0), event: fresh ? 0 : (v.event ? v.event.id : 0) };
+    funSeen = { key: rk, item: fresh ? 0 : (v.itemEvent ? v.itemEvent.id : 0), peek: fresh ? 0 : (v.peek ? v.peek.id : 0), event: fresh ? 0 : (v.event ? v.event.id : 0), drew: drewNo };
   }
+  if (drewNo > funSeen.drew) { funSeen.drew = drewNo; showDrawn(lt.tile); }
   if (v.event && v.event.id > funSeen.event) {
     funSeen.event = v.event.id;
     const ev = v.event, mine = ev.results[v.seat];
@@ -448,6 +480,14 @@ function itemFx(fx) {
     clearTimeout(fogTimer); fogTimer = setTimeout(() => document.body.classList.remove('fog'), FOG_MS);
   } else { document.body.classList.add('shake'); setTimeout(() => document.body.classList.remove('shake'), 600); }
   try { navigator.vibrate && navigator.vibrate([80, 40, 80]); } catch {}
+}
+/** 내가 뽑은 타일: 알림으로 알려 주고 손패에서 잠깐 빛나게 */
+let drawnMark = { id: null, until: 0 };
+function showDrawn(t) {
+  showToast(`📥 ${tileLabel(t)} 먹었어요`);
+  drawnMark = { id: t.id, until: Date.now() + 4000 };
+  const el = document.querySelector(`#rack .tile[data-id="${t.id}"]`);
+  if (el) el.classList.add('drawn');
 }
 function showToast(head, body) {
   const el = document.createElement('div'); el.className = 'reaction chat event';
@@ -743,6 +783,7 @@ function tileEl(t, opts = {}) {
   if (opts.lastPlaced) el.classList.add('last-placed');
   if (suggestIds.has(t.id)) el.classList.add('suggest');
   if (opts.justMoved) el.classList.add('just-moved');
+  if (t.id === drawnMark.id && Date.now() < drawnMark.until) el.classList.add('drawn');
   if (opts.bad) el.classList.add('bad');
   el.dataset.id = t.id;
   if (opts.draggable) attachDrag(el, t.id);
