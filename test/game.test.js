@@ -266,9 +266,9 @@ test('뽑은 타일: 뽑은 사람 화면에만 무슨 타일인지 보이고, �
   assert.equal(buildView(g, 1).lastTurn.tile, undefined); assert.ok(buildView(g, 1).lastTurn.drew);
   const m = createGame([{ name: 'A' }, { name: 'B' }], Math.random, { items: true });
   m.players[0].items = ['burden']; m.players[1].items = ['mirror'];
-  const mt = m.pool[0];
+  const mt = m.pool.slice(0, 2);
   assert.ok(useItem(m, 0, 'burden', { target: 1 }).ok);
-  assert.equal(m.itemEvent.notes[0], `${tileLabel(mt)}을(를) 먹었어요.`);
+  assert.equal(m.itemEvent.notes[0], `${mt.map(tileLabel).join(', ')}을(를) 먹었어요.`);   // 짐 얹기가 되돌아와 내가 2장
   const j = createGame([{ name: 'A' }, { name: 'B' }], Math.random, { items: true });
   j.players[0].items = ['joker']; j.players[1].rack = j.players[1].rack.filter(t => !t.joker);
   const jt = j.pool.slice(0, 2);
@@ -403,20 +403,56 @@ test('얼리기: 지금 손에 있는 타일 2장을 얼리고, 한 수 취소 �
   drawTile(g); assert.deepEqual(g.frozen, []);
 });
 
-test('방패·반사: 상대 아이템을 막고 하나씩 쓴다(반사 먼저, 쓴 사람이 1장 먹음)', () => {
+test('방패·반사: 상대 아이템을 하나씩 막는다(반사 먼저). 방패는 막기만, 반사는 쓴 사람에게 되돌린다', () => {
   const g = itemGame(); g.players[0].items = ['peek', 'joker']; g.players[1].items = ['shield', 'mirror'];
   const pool = g.pool.length;
   assert.ok(useItem(g, 0, 'joker').ok);
   assert.deepEqual(g.players[1].items, ['shield']); assert.deepEqual(g.players[0].items, ['peek']);
   assert.ok(g.players[1].rack.some(t => t.joker));   // 조커는 안 뺏김
-  assert.equal(g.players[0].rack.length, 4); assert.equal(g.snapshot.rack.length, 4); assert.equal(g.pool.length, pool - 1);
-  assert.ok(g.itemEvent.text.includes('반사'));
+  // 쓴 사람에게 조커가 없으면 조커 뺏기 실패처럼 2장 먹는다
+  assert.equal(g.players[0].rack.length, 5); assert.equal(g.snapshot.rack.length, 5); assert.equal(g.pool.length, pool - 2);
+  assert.ok(g.itemEvent.text.includes('반사')); assert.equal(g.itemEvent.fx, 'mirror'); assert.equal(g.itemEvent.target, 0);
   drawTile(g); drawTile(g);   // A, B 한 번씩 뽑고 다시 A
   assert.ok(useItem(g, 0, 'peek').ok);
   assert.ok(!g.peek); assert.deepEqual(g.players[1].items, []);
   const h = itemGame(); h.players[1].items = ['stop']; h.players[0].items = ['shield'];
   assert.ok(useItem(h, 1, 'stop').ok);   // 끼어들기도 막고, 이번 차례 끼어들기 기회는 쓴 것
   assert.equal(h.turn, 0); assert.deepEqual(h.players[0].items, []); assert.ok(h.interrupted);
+});
+
+test('반사: 아이템마다 쓴 사람이 그 효과를 받는다(상대 차례용은 쓴 사람의 다음 차례에)', () => {
+  const use = (key, params = {}) => { const g = itemGame(); g.players[0].items = [key]; g.players[1].items = ['mirror']; const r = useItem(g, 0, key, params); return { g, r, a: g.players[0], b: g.players[1] }; };
+  const sl = use('sleep');   // 잠재우기 → 쓴 사람이 쉼
+  assert.ok(sl.r.ok && sl.a.skipNext && !sl.b.skipNext);
+  const gf = use('gift', { give: 1001 });   // 떠넘기기 → 내 타일은 그대로, 상대 타일 1장이 나에게
+  assert.equal(gf.a.rack.length, 4); assert.ok(gf.a.rack.some(t => t.id === 1001) && gf.a.rack.some(t => t.id === 2001)); assert.equal(gf.b.rack.length, 1);
+  assert.equal(gf.g.snapshot.rack.length, 4);
+  const jk = itemGame(); jk.players[0].rack.push(JK(1009)); jk.snapshot.rack = jk.players[0].rack.slice(); jk.players[1].rack = [T('black', 5, 2001)];
+  jk.players[0].items = ['joker']; jk.players[1].items = ['mirror'];
+  assert.ok(useItem(jk, 0, 'joker').ok);   // 조커 뺏기 → 내 조커를 상대가 가져감
+  assert.ok(!jk.players[0].rack.some(t => t.joker) && jk.players[1].rack.some(t => t.id === 1009));
+  const pk = use('peek');   // 엿보기 → 상대가 내 타일을 봄
+  assert.equal(pk.g.peek.seat, 1); assert.equal(pk.g.peek.tiles.length, 3);
+  const sw = use('swap', { give: 1001 });   // 되돌릴 게 없으면 1장 먹기
+  assert.equal(sw.a.rack.length, 4); assert.equal(sw.b.rack.length, 2);
+  // 끼어들기: A 차례에 B가 쓰고 A가 반사 → B의 다음 차례에 걸린다
+  const inter = key => { const g = itemGame({ timed: true }); g.players[1].items = [key]; g.players[0].items = ['mirror']; const r = useItem(g, 1, key, { timed: true }); return { g, r }; };
+  const fr = inter('freeze');
+  assert.ok(fr.r.ok); assert.deepEqual(fr.g.frozen, []); assert.equal(fr.g.itemEvent.target, 1);
+  drawTile(fr.g);   // B 차례
+  assert.equal(fr.g.turn, 1); assert.equal(fr.g.frozen.length, 2); assert.ok(fr.g.frozen.every(id => fr.g.players[1].rack.some(t => t.id === id)));
+  drawTile(fr.g); drawTile(fr.g); assert.deepEqual(fr.g.frozen, []);   // 한 번만
+  const lk = inter('lock'); assert.ok(!lk.g.locked); drawTile(lk.g); assert.ok(lk.g.locked);
+  const tm = inter('time'); assert.ok(!tm.r.halve); drawTile(tm.g); assert.ok(tm.g.timeCut); drawTile(tm.g); assert.ok(!tm.g.timeCut);
+  const st = inter('stop'); assert.ok(!st.r.turnEnded); assert.equal(st.g.turn, 0); assert.ok(st.g.players[1].skipNext);
+  const fg = inter('fog'); assert.equal(fg.g.itemEvent.fx, 'fog'); assert.equal(fg.g.itemEvent.target, 1);
+  // 함정: 걸릴 때 반사되면 깐 사람이 2장 먹는다
+  const tp = itemGame(); tp.players[0].items = ['trap']; tp.players[1].items = ['mirror'];
+  assert.ok(useItem(tp, 0, 'trap').ok);
+  drawTile(tp); const a = tp.players[0].rack.length, b = tp.players[1].rack.length;
+  drawTile(tp);   // B가 못 내고 뽑음 → 함정이 A에게 되돌아감
+  assert.equal(tp.players[0].rack.length, a + 2); assert.equal(tp.players[1].rack.length, b + 1);
+  assert.equal(tp.itemEvent.target, 0); assert.equal(tp.itemEvent.fx, 'mirror');
 });
 
 test('함정: 상대가 다음 차례에 못 내고 뽑으면 2장 더, 내면 사라지고, 깔 때는 상대에게 아무것도 안 보인다', () => {

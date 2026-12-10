@@ -337,6 +337,17 @@ test('사다리 고르기: 고르는 동안 다른 행동·차례 시계가 멈�
   assert.equal(new Set(last().event.ladder.starts).size, 2);
 });
 
+test('반사된 시간 도둑: 쓴 사람의 다음 차례는 제한시간이 절반', () => {
+  const { h } = mkHost();
+  h.addHuman('A', 'ta'); h.addHuman('B', 'tb'); h.setTurnLimit(30);
+  h.start(seeded);
+  if (h.game.ladderPick) h.endLadder();
+  h.game.timeCut = true; h.armTimer();
+  assert.ok(Math.abs(h.deadline - Date.now() - 15000) < 1000);
+  h.game.timeCut = false; h.armTimer();
+  assert.ok(Math.abs(h.deadline - Date.now() - 30000) < 1000);
+});
+
 test('채팅: 로비에서도 보내지고 모두에게 같은 목록이 가며, 빈 글·연타는 막는다', () => {
   const { h, sent } = mkHost();
   h.addHuman('A', 'ta'); h.addHuman('B', 'tb');

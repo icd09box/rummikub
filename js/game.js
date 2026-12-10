@@ -32,9 +32,9 @@ export const ITEMS = {
   lock: { icon: '🔒', name: '바닥 잠그기', side: 'atk', when: 'theirs', desc: '상대 차례에 써요. 이번 차례엔 바닥 묶음을 못 건드리고(붙이기·고치기 모두) 내 타일로 새 묶음만 낼 수 있어요' },
   extend: { icon: '⏱️', name: '시간 연장', side: 'def', when: 'mine', desc: '이번 차례 남은 시간을 30초 늘려요(제한시간 있는 판)' },
   freemeld: { icon: '🚀', name: '첫 내기 면제', side: 'def', when: 'mine', desc: '처음 내기 전에만 써요. 이번 차례엔 30점이 안 돼도 내 타일로 처음 낼 수 있어요' },
-  shield: { icon: '🛡️', name: '방패', side: 'def', when: 'auto', desc: '들고만 있으면 상대 아이템을 1번 막아요' },
+  shield: { icon: '🛡️', name: '방패', side: 'def', when: 'auto', desc: '들고만 있으면 상대 아이템을 1번 막아요(막기만 하고 끝)' },
   rewind: { icon: '⏪', name: '되돌리기', side: 'def', when: 'auto', desc: '들고만 있으면, 상대가 마지막 타일을 내 이기려 할 때 그 차례를 되돌려요(낸 타일은 손으로, 차례는 넘어감)' },
-  mirror: { icon: '🪞', name: '반사', side: 'def', when: 'auto', desc: '들고만 있으면 상대 아이템을 1번 막고, 쓴 사람이 1장 먹어요' },
+  mirror: { icon: '🪞', name: '반사', side: 'def', when: 'auto', desc: '들고만 있으면 상대 아이템을 1번 되돌려서 쓴 사람이 그 효과를 받아요(상대 차례에 쓰는 건 쓴 사람의 다음 차례에, 맞바꾸기·훼방은 1장 먹기)' },
 };
 const ITEM_KEYS = Object.keys(ITEMS);
 /** 이미 가진 것과 겹치지 않는 아이템 하나. 다 가졌으면 null */
@@ -132,6 +132,7 @@ function beginTurn(g) {
   g.interrupted = false;   // 이번 차례에 누가 끼어들기 아이템을 썼는지
   g.frozen = [];           // 얼리기로 이번 차례에 못 내는 타일 id
   g.locked = false;        // 바닥 잠그기
+  g.timeCut = false;       // 반사된 시간 도둑: 이번 차례 시간 절반(방장 타이머가 읽음)
   g.meldFree = false;      // 첫 내기 면제
 }
 
@@ -265,6 +266,10 @@ function nextTurn(g) {
   const p = current(g);
   if (p.skipNext) { p.skipNext = false; g.log.push(`${p.name} 한 번 쉬어 감`); return advance(g); }
   beginTurn(g);
+  // 반사로 되돌아온 끼어들기 아이템은 쓴 사람의 다음(쉬어 가지 않은) 차례에 걸린다
+  if (p.freezeNext) { const ice = pickN(p.rack, 2, Math.random); g.frozen = ice.map(t => t.id); p.freezeNext = false; g.log.push(`🧊 ${p.name} 타일 ${ice.length}장이 얼었어요(반사)`); }
+  if (p.lockNext) { g.locked = true; p.lockNext = false; g.log.push(`🔒 ${p.name} 바닥이 잠겼어요(반사)`); }
+  if (p.timeCut) { g.timeCut = true; p.timeCut = false; g.log.push(`⏳ ${p.name} 시간이 절반이에요(반사)`); }
 }
 
 /** eventEvery 바퀴마다 돌림판이나 사다리(반반). 돌림판: 칸 순서를 섞고 한 번 돌려, 자리마다 둘레에 고르게 놓인 바늘이 가리킨 칸을 받는다.
@@ -405,29 +410,73 @@ export function lapsToEvent(g) { const n = g.players.length, period = g.eventEve
 function rackOut(g, pl, tile) { pl.rack = pl.rack.filter(t => t.id !== tile.id); if (pl === current(g)) g.snapshot.rack = g.snapshot.rack.filter(t => t.id !== tile.id); }
 function rackIn(g, pl, tile) { pl.rack.push(tile); if (pl === current(g)) g.snapshot.rack.push(tile); }
 
-/** 막는 아이템: 반사가 있으면 반사(쓴 사람이 1장 먹음), 없으면 방패를 하나 쓴다. 막았으면 알림 문구, 못 막았으면 null */
-function defend(g, from, to, it, notes) {
+/** 막는 아이템(반사 먼저): 반사는 쓴 사람(from)에게 효과를 되돌리고, 방패는 막기만 한다. 막았으면 { text, fx?, target? }, 못 막았으면 null */
+function defend(g, from, to, key, notes, rng = Math.random) {
   const k = ['mirror', 'shield'].find(x => to.items.includes(x));
   if (!k) return null;
   to.items.splice(to.items.indexOf(k), 1);
-  let text = `${to.name}: ${ITEMS[k].icon} ${ITEMS[k].name}로 ${from.name}의 ${it.icon} ${it.name}을(를) 막았어요`;
-  if (k === 'mirror' && g.pool.length) { const t = g.pool.shift(); rackIn(g, from, t); text += ` (${from.name} 1장 먹음)`; notes[from.id] = `${tileLabel(t)}을(를) 먹었어요.`; }
-  return text;
+  const it = ITEMS[key];
+  if (k === 'shield') return { text: `${to.name}: 🛡️ 방패로 ${from.name}의 ${it.icon} ${it.name}을(를) 막았어요` };
+  return { text: `${to.name}: 🪞 반사! ${from.name}의 ${it.icon} ${it.name}이(가) 되돌아가 ${reflect(g, from, to, key, notes, rng)}`, fx: key === 'fog' ? 'fog' : 'mirror', target: from.id };
+}
+/** 반사된 효과를 쓴 사람(from)이 받는다. 상대 차례에 쓰는 아이템은 from의 다음 차례에, 되돌릴 게 없는 맞바꾸기·훼방은 1장 먹기. 되돌린 효과는 다시 막지 않는다 */
+function reflect(g, from, to, key, notes, rng) {
+  const eat = k => {
+    const got = g.pool.splice(0, k); got.forEach(t => rackIn(g, from, t));
+    if (got.length) notes[from.id] = `${got.map(tileLabel).join(', ')}을(를) 먹었어요.`;
+    return `${from.name}이(가) ${got.length}장 먹었어요`;
+  };
+  const later = (flag, what) => { from[flag] = true; notes[from.id] = `다음 차례에 ${what}.`; return `${from.name}의 다음 차례에 ${what}`; };
+  switch (key) {
+    case 'burden': case 'trap': return eat(2);
+    case 'sleep': case 'stop':
+      from.skipNext = true; notes[from.id] = '다음 차례를 한 번 쉬어요.';
+      return `${from.name}이(가) 다음 차례를 쉬어요`;
+    case 'shake': {
+      const out = pickN(from.rack.filter(t => !t.joker), 2, rng);
+      const got = exchange(g, from, out, out.length, rng);
+      notes[from.id] = `${out.map(tileLabel).join(', ')}이(가) 더미로 가고 ${got.map(tileLabel).join(', ')}을(를) 받았어요.`;
+      return `${from.name}의 타일 ${out.length}장이 흔들렸어요`;
+    }
+    case 'gift': {   // 내 타일이 가는 대신 상대 타일 1장이 나에게 온다
+      const [back] = to.rack.length > 1 ? pickN(to.rack.filter(t => !t.joker), 1, rng) : [];
+      if (!back) return eat(1);
+      rackOut(g, to, back); rackIn(g, from, back);
+      notes[from.id] = `${to.name}의 ${tileLabel(back)}이(가) 넘어왔어요.`; notes[to.id] = `${tileLabel(back)}을(를) 넘겼어요.`;
+      return `${to.name}의 타일 1장이 ${from.name}에게 넘어갔어요`;
+    }
+    case 'joker': {
+      const jk = from.rack.find(t => t.joker);
+      if (!jk) return eat(2);
+      rackOut(g, from, jk); rackIn(g, to, jk); notes[from.id] = '조커를 뺏겼어요.';
+      return `${to.name}이(가) ${from.name}의 조커를 가져갔어요`;
+    }
+    case 'peek':
+      g.peek = { id: ++g.seq, seat: to.id, name: from.name, tiles: from.rack.map(t => ({ ...t })) };
+      return `${to.name}이(가) ${from.name}의 타일을 봐요`;
+    case 'time': return later('timeCut', '시간이 절반이에요');
+    case 'freeze': return later('freezeNext', '타일 2장이 얼어요');
+    case 'lock': return later('lockNext', '바닥이 잠겨요');
+    case 'fog': notes[from.id] = '8초 동안 바닥이 뿌옇게 보여요.'; return `${from.name} 화면에 안개가 꼈어요`;
+    default: return eat(1);
+  }
 }
 
 /** 함정에 걸림(못 내고 뽑았을 때): 깔린 함정마다 2장 더, 방패·반사가 있으면 막는다 */
 function springTraps(g, p) {
   const texts = [], notes = {}, by = p.traps[p.traps.length - 1];
+  let hit = false, bounced = null;
   for (const s of p.traps) {
-    const blocked = defend(g, g.players[s], p, ITEMS.trap, notes);
-    if (blocked) { texts.push(blocked); continue; }
+    const blocked = defend(g, g.players[s], p, 'trap', notes);
+    if (blocked) { texts.push(blocked.text); if (blocked.fx) bounced = { fx: blocked.fx, target: blocked.target }; continue; }
+    hit = true;
     const got = g.pool.splice(0, 2); p.rack.push(...got);
     texts.push(`🪤 ${p.name} 함정에 걸려 ${got.length}장 더 먹음`);
     notes[p.id] = got.length ? `${got.map(tileLabel).join(', ')}을(를) 더 먹었어요.` : '더미가 비어 더 먹지는 않았어요.';
   }
   p.traps = [];
   const text = texts.join(' · ');
-  g.itemEvent = { id: ++g.seq, seat: by, text, notes, fx: 'trap', target: p.id };
+  g.itemEvent = { id: ++g.seq, seat: by, text, notes, ...(hit || !bounced ? { fx: 'trap', target: p.id } : bounced) };
   g.log.push(text);
 }
 
@@ -455,8 +504,9 @@ function interrupt(g, p, key, params, rng) {
   p.items.splice(idx, 1);
   g.interrupted = true;
   const notes = {};
-  let text = defend(g, p, cur, it, notes), fx = null;
-  if (!text) {
+  const d = defend(g, p, cur, key, notes, rng);
+  let text = d && d.text, fx = d ? d.fx || null : null;
+  if (!d) {
     fx = key;
     if (key === 'stop') {
       resetTurn(g);
@@ -483,7 +533,7 @@ function interrupt(g, p, key, params, rng) {
       notes[cur.id] = '8초 동안 바닥이 뿌옇게 보여요.';
     }
   }
-  g.itemEvent = { id: ++g.seq, seat: p.id, text, notes, fx, target: cur.id };
+  g.itemEvent = { id: ++g.seq, seat: p.id, text, notes, fx, target: d && d.target != null ? d.target : cur.id };
   g.log.push(text);
   if (fx === 'stop') {
     g.lastTurn = { seat: cur.id, name: cur.name, placed: [], stopped: true, turnNo: ++g.turnNo };
@@ -526,8 +576,8 @@ export function useItem(g, seat, key, params = {}, rng = Math.random) {
   if (key === 'freemeld' && p.hasMelded) return { ok: false, error: '이미 처음 내기를 했어요.' };
   const notes = {};
   let text, only = null;   // only: 이 사람에게만 알리고 기록에도 안 남긴다
-  const blocked = self || key === 'trap' ? null : defend(g, p, target, it, notes);   // 함정은 걸릴 때 막는다(깔 때 막으면 들킨다)
-  if (blocked) text = blocked;
+  const blocked = self || key === 'trap' ? null : defend(g, p, target, key, notes, rng);   // 함정은 걸릴 때 막는다(깔 때 막으면 들킨다)
+  if (blocked) text = blocked.text;
   else if (key === 'peek') {
     g.peek = { id: ++g.seq, seat, name: target.name, tiles: target.rack.map(t => ({ ...t })) };
     text = `${p.name}: ${it.icon} ${target.name} 타일 엿보기`;
@@ -595,7 +645,7 @@ export function useItem(g, seat, key, params = {}, rng = Math.random) {
   p.items.splice(idx, 1);
   g.itemUsed = true;
   g.history = [];   // 손이 바뀌어서 한 수 취소로 아이템 전 상태로 돌아가면 타일이 복제된다
-  g.itemEvent = { id: ++g.seq, seat, text, notes, only };
+  g.itemEvent = { id: ++g.seq, seat, text, notes, only, fx: blocked ? blocked.fx : null, target: blocked ? blocked.target : null };
   if (only == null) g.log.push(text);
   return { ok: true, extend: key === 'extend' };
 }

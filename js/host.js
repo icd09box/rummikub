@@ -294,7 +294,7 @@ export class GameHost {
     const g = this.game;
     const limit = this.limitFor(g.turn);
     if (!limit || current(g).type === 'cpu') { this.deadline = null; return; }
-    this.runTimer(limit * 1000 + (g.event && g.event.from === g.turnNo ? EVENT_TURN_DELAY : 0));   // 이벤트 룰렛 보는 시간만큼 더 줌
+    this.runTimer(limit * (g.timeCut ? 500 : 1000) + (g.event && g.event.from === g.turnNo ? EVENT_TURN_DELAY : 0));   // 이벤트 룰렛 보는 시간만큼 더 줌
   }
   /** 지금 차례가 ms 뒤에 끝나게(시간 도둑도 이걸로 줄인다) */
   runTimer(ms) {
