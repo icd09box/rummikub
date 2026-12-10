@@ -536,3 +536,7 @@ body.fog #table { filter: blur(9px) saturate(.4); box-shadow: inset 0 0 0 2000px
 .pick-grid button.tile.same { opacity: .3; }
 .pick-tiles { display: flex; flex-wrap: wrap; gap: 3px; justify-content: center; margin: 8px 0; }
 .pick-tiles .tile { width: 26px; height: 36px; font-size: 14px; }
+/* 둘이 한 판 오가기 */
+#toDuoBtn { width: 100%; margin-top: 8px; }
+.other-site { margin-top: 14px; text-align: center; }
+.other-site a { color: inherit; text-decoration: underline; }

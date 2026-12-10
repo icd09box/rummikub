@@ -269,3 +269,33 @@ test('보안: 남의 손패가 화면 데이터(newIds·frozen)로 새지 않고
   assert.equal(g.turn, 0, '그 뒤에도 정상 행동은 먹는다');
   b.s.destroy(); host.destroy();
 });
+
+test('둘이 한 판으로 같이 넘어가기: 방장이 넘기면 참가자에게 새 코드가 가고 방 저장본은 남지 않는다', async () => {
+  const m = new Map(); const storage = { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: k => m.delete(k) };
+  const host = new HostSession({ name: '방장', storage, onLobby() {}, onState() {}, onError() {} });
+  await tick();
+  const gotos = [];
+  const a = mkClient(host.code, 'A', 'ta'); a.s.onGoto = msg => gotos.push(msg);
+  await tick(60);
+  host.handoff('duo', 'QWERT'); await tick();
+  assert.deepEqual(gotos.map(g => [g.t, g.app, g.code]), [['goto', 'duo', 'QWERT']]);
+  assert.equal(host.destroyed, true);
+  assert.equal(storage.getItem('rummi-host-save'), null);
+  a.s.destroy();
+});
+
+test('넘어온 참가자는 방장이 늦게 열려도 몇 번 더 찾아 들어간다', async () => {
+  const code = 'LATE3';
+  const c = { lobbies: [], closed: null };
+  c.s = new ClientSession({ code, name: 'B', tries: 8, onLobby: l => c.lobbies.push(l), onState() {}, onError() {}, onClosed: msg => { c.closed = msg; } });
+  c.s.scheduleReconnect = function () { if (this.destroyed || this.reconnectTimer) return; this.reconnectTimer = setTimeout(() => { this.reconnectTimer = null; this.reconnectNow(); }, 5); };
+  await tick(20);
+  await new Promise(r => setTimeout(r, 12));
+  assert.equal(c.closed, null, '두 번 못 찾아도 아직 포기하지 않는다');
+  const host = new HostSession({ name: '방장', code, onLobby() {}, onState() {}, onError() {} });
+  assert.equal(host.code, code);
+  for (let i = 0; i < 20 && !c.lobbies.length; i++) await new Promise(r => setTimeout(r, 10));
+  assert.equal(c.closed, null);
+  assert.deepEqual(c.lobbies.at(-1).players.map(p => p.name), ['방장', 'B']);
+  c.s.destroy(); host.destroy();
+});

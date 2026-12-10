@@ -152,6 +152,11 @@ export class HostSession {
   start(randomFirst = false) { return this.host.start(undefined, randomFirst); }
   rematch(randomFirst = false) { return this.host.rematch(undefined, randomFirst); }
   dispatch(action) { this.touch(); const r = this.host.applyAction(this.mySeat, action); if (!r.ok) this.onError(r.error); return r; }
+  /** 다른 사이트(둘이 한 판)로 같이 넘어가기: 참가자에게 새 방 코드를 알리고, 이 방은 저장본 없이 닫는다 */
+  handoff(app, code) {
+    for (const c of this.conns.values()) { try { c.open && c.send({ t: 'goto', app, code }); } catch {} }
+    this.destroyed = true; clearTimeout(this.idleTimer); clearHostSave(this.storage);
+  }
   /** 방장이 나가면 방을 닫는다: 참가자에게 알리고, 저장본을 지워 같은 코드로 다시 열리지 않게 한다 */
   destroy() {
     this.destroyed = true; clearTimeout(this.idleTimer); clearHostSave(this.storage);
@@ -164,7 +169,8 @@ export class HostSession {
 
 /** 참가자: 연결이 끊기면 같은 토큰으로 자동 재접속(자리 복구) */
 export class ClientSession {
-  constructor({ code, name, token, touch = false, onLobby, onState, onChat, onError, onJoined, onStatus, onVersion, onClosed }) {
+  constructor({ code, name, token, touch = false, tries = 2, onLobby, onState, onChat, onError, onJoined, onStatus, onVersion, onClosed, onGoto }) {
+    this.tries = tries; this.onGoto = onGoto || (() => {});
     this.onVersion = onVersion; this.onChat = onChat || (() => {}); this.onClosed = onClosed || (() => {});
     this.everJoined = false;
     this.lostAt = 0;   // 방장과 끊긴 시각(다시 붙으면 0)
@@ -180,7 +186,7 @@ export class ClientSession {
     this.peer.on('disconnected', () => { if (!this.destroyed) setTimeout(() => !this.destroyed && this.peer.reconnect(), 1000); });
     this.peer.on('error', e => {
       if (e.type === 'peer-unavailable') {
-        if (!this.everJoined && this.attempt >= 2) return this.close('없는 방이거나 방장이 나가서 닫힌 방이에요.');
+        if (!this.everJoined && this.attempt >= this.tries) return this.close('없는 방이거나 방장이 나가서 닫힌 방이에요.');
         if (this.giveUpIfLost()) return;
         this.onStatus('reconnecting'); this.onError(this.everJoined ? '방장을 다시 찾는 중…' : '방을 찾는 중…'); this.scheduleReconnect();
       }
@@ -218,6 +224,7 @@ export class ClientSession {
       else if (msg.t === 'state') this.onState(msg.view);
       else if (msg.t === 'error') this.onError(msg.msg);
       else if (msg.t === 'version') this.onVersion && this.onVersion(msg);
+      else if (msg.t === 'goto') this.onGoto(msg);
     });
     conn.on('close', () => { if (this.conn === conn) this.scheduleReconnect(); });
     conn.on('error', () => { if (this.conn === conn) this.scheduleReconnect(); });

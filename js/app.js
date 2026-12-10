@@ -3,7 +3,8 @@ import { analyzeSet, COLORS, canExtend, offendingTiles } from './rules.js';
 import { EMOJIS } from './host.js';
 import { buildView } from './view.js';
 import { planCpuTurn } from './cpu.js';
-import { HostSession, ClientSession, makeToken, loadHostSave, clearHostSave } from './net.js';
+import { HostSession, ClientSession, makeToken, makeCode, loadHostSave, clearHostSave } from './net.js';
+import { goTo, takeHandoff } from './handoff.js';
 
 const $ = id => document.getElementById(id);
 const screens = ['setup', 'lobby', 'handoff', 'game', 'over'];
@@ -97,13 +98,13 @@ $('startBtn').addEventListener('click', () => {
   showRoulette(game.players.map(p => p.name), game.turn, localFlow);
 });
 
-function startHost(name, restore = null) {
+function startHost(name, restore = null, code = null) {
   mode = 'host'; playNo++; selected.clear(); customTurn = false; customEvents = false; customItems = false;
   $('lobbyCode').textContent = '연결 중…'; $('qr').innerHTML = '';
   show('lobby');
   try {
     session = new HostSession({
-      name, restore, code: restore ? null : (loadRoomPref().host || {}).code, touch: IS_TOUCH,
+      name, restore, code: restore ? null : (code || (loadRoomPref().host || {}).code), touch: IS_TOUCH,
       onIdle: () => {
         showNotice('30분 동안 아무 움직임이 없어요. 2분 뒤에 방을 닫아요.', '계속하기', () => session && session.touch());
         setTimeout(() => { if (session && Date.now() - session.lastActive >= 30 * 60 * 1000) { session.destroy(); session = null; view = null; hideNotice(); show('setup'); checkResume(); } }, 2 * 60 * 1000);
@@ -152,6 +153,7 @@ function checkResume() {
 }
 
 $('hostBtn').addEventListener('click', () => startHost($('hostName').value.trim() || '방장'));
+let joinTries = 2;   // 둘이 한 판에서 같이 넘어온 참가자는 방장이 열릴 때까지 몇 번 더 찾는다
 $('joinBtn').addEventListener('click', () => {
   const code = $('joinCode').value.trim().toUpperCase();
   const name = $('joinName').value.trim() || '손님';
@@ -166,7 +168,8 @@ $('joinBtn').addEventListener('click', () => {
   $('lobbyStatus').textContent = '방에 들어가는 중…'; $('lobbyPlayers').innerHTML = ''; $('turnLimitView').textContent = '';
   show('lobby');
   session = new ClientSession({
-    code, name, token, touch: IS_TOUCH,
+    code, name, token, touch: IS_TOUCH, tries: joinTries,
+    onGoto: msg => { forgetJoin(); goTo(msg.app, 'join', msg.code, name); },
     onVersion: () => showNotice('방장과 앱 버전이 달라요. 새로고침하면 맞춰져요.', '새로고침', () => location.reload()),
     onJoined: () => { $('lobbyStatus').textContent = '들어왔어요. 방장이 시작하길 기다리는 중…'; },
     onLobby: renderLobby,
@@ -200,8 +203,9 @@ if (roomPref.join) { $('joinCode').value = roomPref.join.code; $('joinName').val
 if (roomPref.last === 'join') document.querySelector('[data-pane="paneJoin"]').click();
 // URL ?room=CODE 로 들어오면 참가 탭 자동 선택
 const roomParam = new URLSearchParams(location.search).get('room');
+const handoff = takeHandoff('rummikub');   // 둘이 한 판에서 같이 넘어왔으면 파일 맨 끝에서 바로 방을 열거나 들어간다
 if (roomParam) { $('joinCode').value = roomParam.toUpperCase(); document.querySelector('[data-pane="paneJoin"]').click(); }
-else {
+else if (!handoff) {
   // 참가자가 새로고침한 경우: 직전 방으로 자동 재입장(나가기를 누른 경우엔 기록이 지워져 있음)
   try { const j = JSON.parse(sessionStorage.getItem('rummi-last-join') || 'null'); if (j) { $('joinCode').value = j.code; $('joinName').value = j.name; document.querySelector('[data-pane="paneJoin"]').click(); setTimeout(() => $('joinBtn').click(), 50); } } catch {}
 }
@@ -246,6 +250,7 @@ function renderLobby(lobby) {
     const n = lobby.players.length;
     $('lobbyStart').disabled = n < 2;
     $('addCpuBtn').disabled = n >= 4;
+    $('toDuoBtn').classList.toggle('hidden', lobby.players.filter(p => p.type !== 'cpu').length > 2);
     $('lobbyStatus').textContent = n < 2 ? '같이 할 사람을 기다리는 중 (2~4명)' : `${n}명 모였어요. 시작할 수 있어요`;
   }
   renderDraft(lobby.draft, lobby.players);
@@ -1462,4 +1467,23 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
       w.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) showNotice('새 버전이 있어요.', '새로고침', () => location.reload()); });
     });
   }).catch(() => {});
+}
+
+// ========== 둘이 한 판으로 같이 넘어가기 ==========
+// 방장이 누르면 새 방 코드를 정해 참가자에게 알리고, 둘 다 둘이 한 판 대기방으로 간다(코드 입력 없이).
+$('toDuoBtn').addEventListener('click', () => {
+  if (!session || mode !== 'host' || session.destroyed) return;
+  const code = makeCode(), name = session.name || $('hostName').value.trim() || '방장';
+  session.handoff('duo', code);
+  setTimeout(() => goTo('duo', 'host', code, name), 300);   // 참가자에게 알림이 먼저 가도록 잠깐 기다린다
+});
+// 둘이 한 판에서 넘어온 경우(모든 준비가 끝난 맨 끝에서 실행)
+if (handoff) {
+  $('resumeBox').classList.add('hidden');
+  if (handoff.role === 'host') { $('hostName').value = handoff.name || ''; startHost(handoff.name || '방장', null, handoff.code); }
+  else {
+    $('joinCode').value = handoff.code; $('joinName').value = handoff.name || '';
+    document.querySelector('[data-pane="paneJoin"]').click();
+    joinTries = 8; $('joinBtn').click(); joinTries = 2;
+  }
 }
