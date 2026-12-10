@@ -130,11 +130,15 @@ export class HostSession {
       }
     });
     conn.on('close', () => {
+      // 방장이 이미 나갔으면(destroy) 무시: 여기서 host.disconnect가 결과 화면을 다시 띄우고 저장본을 되살리면
+      // '그만하기'를 두 번 눌러야 홈으로 가고, 홈에 '이어하기'가 남는다
+      if (this.destroyed) return;
       if (token && this.conns.get(token) === conn) { this.conns.delete(token); const seat = this.seatOf(token); if (seat >= 0) this.host.disconnect(seat); }
     });
     conn.on('error', () => {});
   }
   deliver(seat, msg) {
+    if (this.destroyed) return;
     if (seat === this.mySeat) { if (msg.t === 'lobby') this.onLobby(msg); else if (msg.t === 'state') this.onState(msg.view); else if (msg.t === 'chat') this.onChat(msg.items); return; }
     const token = (this.host.seats[seat] || {}).token;
     if (!token) return;
@@ -152,7 +156,7 @@ export class HostSession {
   start(randomFirst = false) { return this.host.start(undefined, randomFirst); }
   rematch(randomFirst = false) { return this.host.rematch(undefined, randomFirst); }
   dispatch(action) { this.touch(); const r = this.host.applyAction(this.mySeat, action); if (!r.ok) this.onError(r.error); return r; }
-  /** 다른 사이트(둘이 한 판)로 같이 넘어가기: 참가자에게 새 방 코드를 알리고, 이 방은 저장본 없이 닫는다 */
+  /** 다른 사이트(1v1, 옛 둘이 한 판)로 같이 넘어가기: 참가자에게 새 방 코드를 알리고, 이 방은 저장본 없이 닫는다 */
   handoff(app, code) {
     for (const c of this.conns.values()) { try { c.open && c.send({ t: 'goto', app, code }); } catch {} }
     this.destroyed = true; clearTimeout(this.idleTimer); clearHostSave(this.storage);

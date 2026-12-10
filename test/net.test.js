@@ -299,3 +299,22 @@ test('넘어온 참가자는 방장이 늦게 열려도 몇 번 더 찾아 들�
   assert.deepEqual(c.lobbies.at(-1).players.map(p => p.name), ['방장', 'B']);
   c.s.destroy(); host.destroy();
 });
+
+test('방장이 그만하기(destroy)하면 참가자 연결이 끊겨도 방장 화면을 다시 그리거나 저장본을 다시 쓰지 않는다', async () => {
+  const store = new Map();
+  const storage = { getItem: k => store.has(k) ? store.get(k) : null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) };
+  const { loadHostSave } = await import('../js/net.js');
+  let calls = 0;
+  const host = new HostSession({ name: '방장', storage, onLobby() { calls++; }, onState() { calls++; }, onError() {} });
+  await tick();
+  const c = mkClient(host.code, 'B', 'tokB'); await tick();
+  host.setTurnLimit(0); startNow(host); await tick();
+  assert.ok(loadHostSave(storage));
+  const before = calls;
+  host.destroy(); await tick(40);
+  for (const conn of host.conns.values()) conn.close();   // 참가자가 닫혀 나가며 방장 쪽에 'close'가 온다
+  await tick(40);
+  assert.equal(calls, before, '나간 뒤 방장 화면이 다시 그려지면 그만하기를 두 번 눌러야 한다');
+  assert.equal(loadHostSave(storage), null, '나간 뒤 저장본이 되살아나면 홈에 이어하기가 남는다');
+  c.s.destroy();
+});

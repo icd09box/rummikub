@@ -9,7 +9,7 @@ import { goTo, takeHandoff } from './handoff.js';
 const $ = id => document.getElementById(id);
 const screens = ['setup', 'lobby', 'handoff', 'game', 'over'];
 function show(name) {
-  for (const s of screens) $(s).classList.toggle('hidden', s !== name); document.body.classList.toggle('in-game', name === 'game');
+  for (const s of screens) $(s).classList.toggle('hidden', s !== name); document.body.classList.toggle('in-game', name === 'game'); document.body.classList.toggle('not-setup', name !== 'setup');
   if (name === 'setup') resetChat();
   const online = session && mode !== 'local';
   $('chatBtn').classList.toggle('hidden', !(online && name !== 'setup' && (name !== 'lobby' || isWide())));   // 폰 대기방은 화면 안에 대화 칸이 있다
@@ -153,7 +153,7 @@ function checkResume() {
 }
 
 $('hostBtn').addEventListener('click', () => startHost($('hostName').value.trim() || '방장'));
-let joinTries = 2;   // 둘이 한 판에서 같이 넘어온 참가자는 방장이 열릴 때까지 몇 번 더 찾는다
+let joinTries = 2;   // 1v1에서 같이 넘어온 참가자는 방장이 열릴 때까지 몇 번 더 찾는다
 $('joinBtn').addEventListener('click', () => {
   const code = $('joinCode').value.trim().toUpperCase();
   const name = $('joinName').value.trim() || '손님';
@@ -203,7 +203,7 @@ if (roomPref.join) { $('joinCode').value = roomPref.join.code; $('joinName').val
 if (roomPref.last === 'join') document.querySelector('[data-pane="paneJoin"]').click();
 // URL ?room=CODE 로 들어오면 참가 탭 자동 선택
 const roomParam = new URLSearchParams(location.search).get('room');
-const handoff = takeHandoff('rummikub');   // 둘이 한 판에서 같이 넘어왔으면 파일 맨 끝에서 바로 방을 열거나 들어간다
+const handoff = takeHandoff('rummikub');   // 1v1에서 같이 넘어왔으면 파일 맨 끝에서 바로 방을 열거나 들어간다
 if (roomParam) { $('joinCode').value = roomParam.toUpperCase(); document.querySelector('[data-pane="paneJoin"]').click(); }
 else if (!handoff) {
   // 참가자가 새로고침한 경우: 직전 방으로 자동 재입장(나가기를 누른 경우엔 기록이 지워져 있음)
@@ -359,7 +359,8 @@ function localFlow() {
   if (p.type === 'cpu') {
     onView(buildView(game, -1), true);
     $('status').textContent = `${p.name}(컴퓨터) 생각 중…`;
-    setTimeout(() => { runCpuTurn(game); localFlow(); }, 700);
+    const pn = playNo;   // 그사이 처음 화면으로 나갔거나 새 판을 열었으면 이 컴퓨터 차례는 버린다
+    setTimeout(() => { if (pn !== playNo || mode !== 'local') return; runCpuTurn(game); localFlow(); }, 700);
     return;
   }
   const humans = game.players.filter(x => x.type === 'human').length;
@@ -1433,7 +1434,18 @@ $('rematchBtn').addEventListener('click', () => {
   }
   if (mode === 'host') session.rematch(true);
 });
-$('againBtn').addEventListener('click', () => { forgetJoin(); session && session.destroy(); session = null; view = null; show('setup'); checkResume(); });
+// 처음 화면으로: 방을 닫거나 나가고 진행 중인 표시를 모두 지운다(그만하기·🏠 공용)
+function goSetup() {
+  forgetJoin(); session && session.destroy(); session = null; view = null; playNo++;
+  clearInterval(countdownTimer); countdownAt = null; document.title = '루미큐브'; $('status').textContent = ''; $('timer').textContent = '';
+  hideNotice(); show('setup'); checkResume();
+}
+$('againBtn').addEventListener('click', goSetup);
+// 위쪽 🏠: 어느 화면에서든 처음 화면으로. 게임 중이면 알림 띠의 '나가기'로 한 번 더 확인
+$('homeBtn').addEventListener('click', () => {
+  if (view && view.phase === 'playing') return showNotice(mode === 'host' ? '게임 중이에요. 나가면 방이 닫혀요.' : mode === 'client' ? '게임 중이에요. 나가면 내 자리가 비어요.' : '게임 중이에요. 그만할까요?', '나가기', goSetup, 6000);
+  goSetup();
+});
 
 // 도움말
 $('helpBtn').addEventListener('click', () => $('help').classList.remove('hidden'));
@@ -1469,15 +1481,15 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   }).catch(() => {});
 }
 
-// ========== 둘이 한 판으로 같이 넘어가기 ==========
-// 방장이 누르면 새 방 코드를 정해 참가자에게 알리고, 둘 다 둘이 한 판 대기방으로 간다(코드 입력 없이).
+// ========== 1v1(옛 둘이 한 판)로 같이 넘어가기 ==========
+// 방장이 누르면 새 방 코드를 정해 참가자에게 알리고, 둘 다 1v1 대기방으로 간다(코드 입력 없이).
 $('toDuoBtn').addEventListener('click', () => {
   if (!session || mode !== 'host' || session.destroyed) return;
   const code = makeCode(), name = session.name || $('hostName').value.trim() || '방장';
   session.handoff('duo', code);
   setTimeout(() => goTo('duo', 'host', code, name), 300);   // 참가자에게 알림이 먼저 가도록 잠깐 기다린다
 });
-// 둘이 한 판에서 넘어온 경우(모든 준비가 끝난 맨 끝에서 실행)
+// 1v1에서 넘어온 경우(모든 준비가 끝난 맨 끝에서 실행)
 if (handoff) {
   $('resumeBox').classList.add('hidden');
   if (handoff.role === 'host') { $('hostName').value = handoff.name || ''; startHost(handoff.name || '방장', null, handoff.code); }

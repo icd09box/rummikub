@@ -10,6 +10,19 @@ html, body { margin: 0; height: 100%; overscroll-behavior: none; overflow-x: hid
 body { background: var(--bg); color: var(--text); font-family: -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; display: flex; flex-direction: column; min-height: 100vh; }
 .topbar { display: flex; align-items: center; justify-content: space-between; padding: 8px 16px; background: var(--bar); }
 .topbar h1 { font-size: 18px; margin: 0; letter-spacing: .1em; }
+/* 제목 = 처음 화면으로 가는 버튼(🏠). 처음 화면에선 집 모양을 숨긴다 */
+.home-link { background: none; border: 0; padding: 0; margin: 0; color: inherit; font: inherit; letter-spacing: inherit; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+.home-link:hover span { text-decoration: underline; text-underline-offset: 3px; }
+.home-ico { font-style: normal; }
+body:not(.not-setup) .home-ico { display: none; }
+body:not(.not-setup) .home-link { cursor: default; }
+body:not(.not-setup) .home-link:hover span { text-decoration: none; }
+/* 넓은 화면은 제목을 가운데, 상태·버튼은 오른쪽. 폰(720px 이하)은 오른쪽에 타이머·차례·채팅·도움말이 몰려 있어 제목을 왼쪽에 둔다 */
+@media (min-width: 721px) {
+  .topbar { display: grid; grid-template-columns: 1fr auto 1fr; gap: 12px; }
+  .topbar h1 { grid-column: 2; }
+  .topbar > div { grid-column: 3; justify-self: end; min-width: 0; display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 2px; }
+}
 .status { color: var(--accent); font-weight: 600; }
 .hidden { display: none !important; }
 .screen { flex: 1; display: flex; }
