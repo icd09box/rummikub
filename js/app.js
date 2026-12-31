@@ -262,6 +262,8 @@ function renderLobby(lobby) {
   $('itemCount').value = iPreset ? String(items) : 'custom';
   $('itemCustom').classList.toggle('hidden', iPreset);
   if (!iPreset && items && document.activeElement !== $('itemCustom')) $('itemCustom').value = items;
+  $('itemRandom').checked = !!lobby.itemsRandom;
+  $('itemRandom').disabled = !items;   // 아이템이 없음이면 고를 것도 없다
   const ePreset = !customEvents && [0, 3, 5, 7, 10].includes(lobby.events || 0);
   $('eventsMode').value = ePreset ? String(lobby.events || 0) : 'custom';
   $('eventsCustom').classList.toggle('hidden', ePreset);
@@ -269,7 +271,7 @@ function renderLobby(lobby) {
   const hand = lobby.handSize || 14, cap = maxHandSize(Math.max(2, lobby.players.length));
   const sec = s => (s ? `${s}초` : '없음');
   const limits = lobby.touchLimit == null || lobby.touchLimit === lobby.turnLimit ? (lobby.turnLimit ? `턴 제한 ${lobby.turnLimit}초` : '턴 제한 없음') : `턴 제한 💻 ${sec(lobby.turnLimit)} · 📱 ${sec(lobby.touchLimit)}`;
-  $('turnLimitView').textContent = `${limits} · 처음 타일 ${hand}장${hand > cap ? ` (${lobby.players.length}명이라 ${cap}장씩)` : ''}${items ? ` · 아이템 ${items}개씩(판 시작 전에 각자 고름)` : ''}${lobby.events ? ` · 이벤트 룰렛 ${lobby.events}바퀴마다` : ''}`;
+  $('turnLimitView').textContent = `${limits} · 처음 타일 ${hand}장${hand > cap ? ` (${lobby.players.length}명이라 ${cap}장씩)` : ''}${items ? ` · 아이템 ${items}개씩(${lobby.itemsRandom ? '무작위로 받음' : '판 시작 전에 각자 고름'})` : ''}${lobby.events ? ` · 이벤트 룰렛 ${lobby.events}바퀴마다` : ''}`;
   if (isHost) {
     const n = lobby.players.length;
     $('lobbyStart').disabled = n < 2;
@@ -361,6 +363,7 @@ $('itemCustom').addEventListener('change', () => {
   $('itemCustom').value = s;
   session.setItems(s);
 });
+$('itemRandom').addEventListener('change', () => session.setItemsRandom($('itemRandom').checked));
 let customEvents = false;
 $('eventsMode').addEventListener('change', () => {
   customEvents = $('eventsMode').value === 'custom';

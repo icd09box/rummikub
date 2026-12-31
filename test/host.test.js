@@ -217,6 +217,40 @@ test('아이템 고르기: 아이템이 켜져 있으면 시작 전에 각자 �
   assert.ok(h3.game); assert.equal(h3.game.players[0].items.length, 2); assert.equal(h3.game.players[1].items[0], 'burden');
 });
 
+test('아이템 랜덤: 켜면 고르기 없이 바로 시작하고 사람마다 서로 다른 아이템을 무작위로 받는다', () => {
+  const { h, sent, timers } = mkHost(); h.addHuman('A', 'host'); h.addHuman('B', 'tb'); h.addCpu('easy');
+  const lobby = () => sent.filter(x => x.msg.t === 'lobby').at(-1).msg;
+  assert.equal(lobby().itemsRandom, false);   // 기본은 각자 고르기
+  h.setItems(3); h.setItemsRandom(true);
+  assert.equal(lobby().itemsRandom, true);
+  h.seats[0].picks = ['gift'];   // 고르다 만 것이 남아 있어도 섞이지 않는다
+  h.seats[0].ready = true;
+  assert.ok(h.start(seeded, false));
+  assert.equal(h.draft, null); assert.ok(h.game); assert.equal(h.game.itemsOn, true);
+  assert.ok(!timers.some(t => t.ms === DRAFT_MS));
+  for (const i of [0, 1]) { const it = h.game.players[i].items; assert.equal(it.length, 3); assert.equal(new Set(it).size, 3); assert.ok(it.every(k => h.game.itemKeys.includes(k))); }
+  assert.deepEqual(h.game.players[2].items, []);   // 컴퓨터는 없음
+  h.setItemsRandom(false); assert.equal(h.itemsRandom, true);   // 게임 중엔 못 바꿈
+  // 다음 판에도 이어지고, 방장이 새로고침해도 남는다
+  h.game.phase = 'over'; assert.ok(h.rematch(seeded)); assert.ok(h.game); assert.equal(h.draft, null);
+  const { h: h2 } = mkHost(); h2.restore(JSON.parse(JSON.stringify(h.serialize()))); assert.equal(h2.itemsRandom, true);
+  const old = JSON.parse(JSON.stringify(h.serialize())); delete old.itemsRandom;
+  const { h: h3 } = mkHost(); h3.restore(old); assert.equal(h3.itemsRandom, false);   // 옛 저장본
+  // 아이템이 없음이면 체크해도 그냥 시작
+  const { h: h4 } = mkHost(); h4.addHuman('A', 'host'); h4.addHuman('B', 'tb'); h4.setItemsRandom(true);
+  assert.ok(h4.start(seeded)); assert.equal(h4.game.itemsOn, false);
+});
+
+test('아이템 랜덤: 고르다 만 것(시작 전에 상대가 나감)은 다음 시작에 남지 않는다', () => {
+  const { h } = mkHost(); h.addHuman('A', 'host'); h.addHuman('B', 'tb'); h.setItems(1);
+  h.start(seeded); h.applyAction(0, { type: 'pick', items: ['gift'] }); h.disconnect(1); h.finishDraft();
+  assert.equal(h.game, null); assert.deepEqual(h.seats[0].picks, ['gift']);
+  h.addHuman('B', 'tb'); h.setItemsRandom(true);
+  const got = new Set();
+  for (let i = 0; i < 30; i++) { h.seats[0].picks = ['gift']; h.start(Math.random); got.add(h.game.players[0].items[0]); h.game = null; }
+  assert.ok(got.size > 1, '늘 고르다 만 아이템만 나오면 안 된다');
+});
+
 test('끼어들기 아이템: 차례 시작 5초 뒤부터, 시간 도둑은 남은 시간 절반, 언 타일은 못 내고, 강제 종료는 새 차례 타이머', () => {
   const { h, timers, sent } = mkHost();
   h.addHuman('A', 'host'); h.addHuman('B', 'tb'); h.setTurnLimit(60); h.setItems(3); h.start(seeded); h.finishDraft();

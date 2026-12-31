@@ -35,6 +35,7 @@ export class GameHost {
     this.touchLimit = null;   // 폰(터치 기기) 사람의 제한시간. null이면 turnLimit과 같게, 0은 없음
     this.handSize = 14;
     this.items = 0;   // 한 사람이 처음 받는 아이템 수(0이면 끔). 판 시작 전에 각자 고른다(seats[].picks)
+    this.itemsRandom = false;   // 아이템 랜덤: 켜면 고르기 없이 무작위로 받고 바로 시작
     this.draft = null;   // 아이템 고르는 중 { until, rng, randomFirst }
     this.events = 0;   // 이벤트 룰렛: 몇 바퀴마다(0이면 끔)
     this.chatLog = [];     // { id, seat, name, text, at } 최근 50개
@@ -50,12 +51,12 @@ export class GameHost {
   // ---------- 저장·복구 ----------
   /** JSON으로 저장할 수 있는 전체 상태 */
   serialize() {
-    return { seats: this.seats, game: this.game, turnLimit: this.turnLimit, touchLimit: this.touchLimit, handSize: this.handSize, items: this.items, events: this.events, round: this.round, savedAt: Date.now() };
+    return { seats: this.seats, game: this.game, turnLimit: this.turnLimit, touchLimit: this.touchLimit, handSize: this.handSize, items: this.items, itemsRandom: this.itemsRandom, events: this.events, round: this.round, savedAt: Date.now() };
   }
   /** serialize()한 상태로 되살림. 타이머·CPU 차례는 다시 돈다. */
   restore(data) {
     this.seats = data.seats.map(s => ({ ...s, connected: s.type === 'cpu' || s.token === 'host' }));
-    this.turnLimit = data.turnLimit || 0; this.touchLimit = data.touchLimit ?? null; this.handSize = data.handSize || 14; this.items = validCount(data.items); this.events = validGap(data.events); this.round = data.round || 0;
+    this.turnLimit = data.turnLimit || 0; this.touchLimit = data.touchLimit ?? null; this.handSize = data.handSize || 14; this.items = validCount(data.items); this.itemsRandom = !!data.itemsRandom; this.events = validGap(data.events); this.round = data.round || 0;
     this.game = data.game || null;
     if (this.game) this.game.players.forEach((p, i) => { p.connected = this.seats[i].connected; });
     if (this.game && this.game.phase === 'playing') this.afterChange(true); else if (this.game) this.broadcastState(); else this.broadcastLobby();
@@ -95,6 +96,7 @@ export class GameHost {
   /** 그 자리 사람의 한 차례 제한시간(초, 0은 없음) */
   limitFor(seat) { const s = this.seats[seat]; return s && s.touch && this.touchLimit != null ? this.touchLimit : this.turnLimit; }
   setItems(n) { if (this.game) return; this.items = validCount(n); this.broadcastLobby(); }
+  setItemsRandom(on) { if (this.game) return; this.itemsRandom = !!on; this.broadcastLobby(); }
   draftKeys() { return itemKeysFor({ timed: this.turnLimit > 0 || this.touchLimit > 0 }); }
   /** 아이템 고르기: 고른 것(최대 한 사람 몫)과 레디. 사람이 다 레디하면 바로 시작 */
   pick(seat, items, ready) {
@@ -117,17 +119,17 @@ export class GameHost {
   setEvents(n) { if (this.game) return; this.events = validGap(n); this.broadcastLobby(); }
   setHandSize(n) { if (this.game) return; this.handSize = HAND_SIZES.includes(n) ? n : 14; this.broadcastLobby(); }
   lobbyState() {
-    return { t: 'lobby', players: this.seats.map(s => ({ name: s.name, type: s.type, connected: s.connected, wins: s.wins || 0, touch: !!s.touch, ready: !!s.ready })), turnLimit: this.turnLimit, touchLimit: this.touchLimit, handSize: this.handSize, items: this.items, events: this.events,
+    return { t: 'lobby', players: this.seats.map(s => ({ name: s.name, type: s.type, connected: s.connected, wins: s.wins || 0, touch: !!s.touch, ready: !!s.ready })), turnLimit: this.turnLimit, touchLimit: this.touchLimit, handSize: this.handSize, items: this.items, itemsRandom: this.itemsRandom, events: this.events,
       draft: this.draft ? { remaining: Math.max(0, this.draft.until - Date.now()), count: this.items, keys: this.draftKeys() } : null };
   }
   broadcastLobby() { const l = this.lobbyState(); this.seats.forEach((s, i) => s.type === 'human' && this.send(i, l)); this.persist(); }
 
   canStart() { return !this.game && !this.draft && this.seats.length >= 2 && this.seats.length <= 4; }
-  /** 아이템이 켜져 있으면 먼저 DRAFT_MS 동안 각자 고르고(레디), 아니면 바로 시작 */
+  /** 아이템이 켜져 있으면 먼저 DRAFT_MS 동안 각자 고르고(레디), 꺼져 있거나 아이템 랜덤이면 바로 시작 */
   start(rng, randomFirst = false) {
     if (!this.canStart()) return false;
-    if (this.items > 0) {
-      this.seats.forEach(s => { s.picks = []; s.ready = false; });
+    this.seats.forEach(s => { s.picks = []; s.ready = false; });
+    if (this.items > 0 && !this.itemsRandom) {
       this.draft = { until: Date.now() + DRAFT_MS, rng, randomFirst };
       this._draftTimer = this.setTimeout(() => this.finishDraft(), DRAFT_MS);
       this.broadcastLobby();
